@@ -99,7 +99,7 @@ $prefsJson = json_encode(
                                     class="form-input"
                                     placeholder="Seu nome"
                                     value="<?= htmlspecialchars($displayName) ?>"
-                                    maxlength="50"
+                                    maxlength="20"
                                 >
                             </div>
 

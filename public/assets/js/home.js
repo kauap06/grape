@@ -4,6 +4,12 @@
 
 import { Logger, Toast, Modal, Storage, API, Devices, Utils, SoundStore, RoomCode } from './utils.js?v=20261128';
 
+const MAX_DISPLAY_NAME = 20;
+
+function clampDisplayName(value) {
+  return String(value ?? '').slice(0, MAX_DISPLAY_NAME);
+}
+
 // ============================================
 // State
 // ============================================
@@ -118,6 +124,7 @@ function cacheElements() {
 
 function setupEventListeners() {
   // Profile form
+  elements.displayName.addEventListener('input', enforceDisplayNameLimit);
   elements.displayName.addEventListener('input', debounce(saveDisplayName, 300));
   elements.saveProfileBtn.addEventListener('click', saveProfile);
   elements.resetDataBtn?.addEventListener('click', resetUserData);
@@ -196,7 +203,7 @@ function debounce(fn, delay) {
 function loadPreferences() {
   // Load from localStorage
   const saved = Storage.get('profile', {});
-  state.displayName = saved.displayName || '';
+  state.displayName = clampDisplayName(saved.displayName || '');
   state.avatar = saved.avatar || '';
   state.preferences = { ...state.preferences, ...saved.preferences };
   // Nova regra: câmera desligada por padrão. Zera o valor antigo (true) uma única vez.
@@ -219,8 +226,17 @@ function loadPreferences() {
   updateAvatarPreview();
 }
 
+function enforceDisplayNameLimit() {
+  const input = elements.displayName;
+  if (!input || input.value.length <= MAX_DISPLAY_NAME) return;
+  const caret = input.selectionStart;
+  input.value = input.value.slice(0, MAX_DISPLAY_NAME);
+  if (caret != null) input.setSelectionRange(Math.min(caret, MAX_DISPLAY_NAME), Math.min(caret, MAX_DISPLAY_NAME));
+}
+
 function saveDisplayName() {
-  state.displayName = elements.displayName.value.trim();
+  state.displayName = clampDisplayName(elements.displayName.value.trim());
+  if (elements.displayName.value !== state.displayName) elements.displayName.value = state.displayName;
 }
 
 function savePreference(key, value) {
@@ -779,7 +795,7 @@ function resolveInviteInput(raw) {
 
 async function joinRoom() {
   const target = resolveInviteInput(elements.inviteCode.value);
-  const displayName = elements.displayName.value.trim() || state.displayName || 'Jogador';
+  const displayName = clampDisplayName(elements.displayName.value.trim() || state.displayName || 'Jogador');
 
   if (target.type === 'empty') {
     Toast.error('Digite o código da sala');

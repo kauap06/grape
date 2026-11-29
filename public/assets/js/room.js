@@ -14,6 +14,11 @@ import { Logger, Toast, Modal, Storage, Devices, Utils, API, SoundStore } from '
 // lado que recebe sabe o que é cada trilha só pela posição, sem renegociar.
 const ROLES = ['audio', 'camera', 'screen', 'screenAudio'];
 const ROLE_KINDS = { audio: 'audio', camera: 'video', screen: 'video', screenAudio: 'audio' };
+const MAX_DISPLAY_NAME = 20;
+
+function clampDisplayName(value) {
+  return String(value ?? '').slice(0, MAX_DISPLAY_NAME);
+}
 
 const ICONS = {
   mic: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 1a3 3 0 0 0-3 3v8a3 3 0 0 0 6 0V4a3 3 0 0 0-3-3z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2"/><line x1="12" y1="19" x2="12" y2="23"/></svg>',
@@ -158,7 +163,7 @@ document.addEventListener('DOMContentLoaded', async () => {
     state.inviteCode = cfg.room?.inviteCode || '';
     state.maxParticipants = cfg.room?.maxParticipants || 10;
     state.sessionId = cfg.user?.sessionId || '';
-    state.displayName = cfg.user?.displayName || '';
+    state.displayName = clampDisplayName(cfg.user?.displayName || '');
     state.avatar = cfg.user?.avatar || '';
   }
 
@@ -168,7 +173,7 @@ document.addEventListener('DOMContentLoaded', async () => {
   let invitedHome = '';
   try {
     const invitedParams = new URLSearchParams(window.location.hash.slice(1));
-    invitedName = (invitedParams.get('name') || '').trim().slice(0, 50);
+    invitedName = clampDisplayName((invitedParams.get('name') || '').trim());
     invitedHome = (invitedParams.get('home') || '').trim();
   } catch (e) {
     invitedName = '';
@@ -187,7 +192,7 @@ document.addEventListener('DOMContentLoaded', async () => {
   // Modo compacto escolhido na home (ou aqui): aplica o visual minimalista
   // também nesta tela, que compartilha a mesma chave de preferência.
   const uiPrefs = Storage.get('uiPreferences', {});
-  state.displayName = ((invitedName || profile.displayName || state.displayName || '').trim()) || 'Jogador';
+  state.displayName = clampDisplayName(((invitedName || profile.displayName || state.displayName || '').trim()) || 'Jogador');
   state.avatar = serializeAvatar(profile.avatar) || state.avatar;
   state.view.split = !!Storage.get('roomView', {}).split;
   const savedPos = Storage.get('cameraPos', null);
@@ -661,7 +666,11 @@ function setupEventListeners() {
   closeDeviceMenu();
   refreshVisibleMarquees();
 });
-window.matchMedia?.('(prefers-reduced-motion: reduce)').addEventListener?.('change', refreshVisibleMarquees);
+  window.matchMedia?.('(prefers-reduced-motion: reduce)').addEventListener?.('change', refreshVisibleMarquees);
+  // A fonte do app carrega depois do primeiro layout; sem isso um nome que só
+  // passa a ocupar demais depois da troca de fonte ficaria só com reticências.
+  document.fonts?.ready.then(refreshVisibleMarquees).catch(() => {});
+  window.addEventListener('load', refreshVisibleMarquees, { once: true });
   document.addEventListener('keydown', handleKeyboardShortcuts);
 
   // Se o navegador bloqueou o autoplay de algum áudio/vídeo, o primeiro clique libera
@@ -1177,7 +1186,7 @@ function resetProfileDraft() {
   // Convidados entram com o nome padrão do servidor ("Jogador"); usa esse nome
   // para que salvar apenas as configurações de dispositivo não exija redigitar.
   const me = state.participants.get(state.sessionId);
-  profileDraft.name = state.displayName || me?.display_name || '';
+  profileDraft.name = clampDisplayName(state.displayName || me?.display_name || '');
   profileDraft.avatar = parseAvatar(state.avatar) || { ...DEFAULT_AVATAR };
   if (elements.profileName) elements.profileName.value = profileDraft.name;
   renderProfileDraft();
@@ -1194,6 +1203,13 @@ function renderProfileDraft() {
 }
 
 function onProfileNameInput() {
+  const input = elements.profileName;
+  if (input && input.value.length > MAX_DISPLAY_NAME) {
+    const caret = input.selectionStart;
+    input.value = input.value.slice(0, MAX_DISPLAY_NAME);
+    if (caret != null) input.setSelectionRange(Math.min(caret, MAX_DISPLAY_NAME), Math.min(caret, MAX_DISPLAY_NAME));
+  }
+  if (input) profileDraft.name = input.value;
   renderProfileDraft();
 }
 
@@ -1225,7 +1241,8 @@ function removeProfilePhoto() {
 
 // Aplica o perfil editado: salva no navegador, atualiza a tela e avisa a sala
 function applyProfileChanges() {
-  const name = (elements.profileName?.value || '').trim();
+  const name = clampDisplayName((elements.profileName?.value || '').trim());
+  if (elements.profileName) elements.profileName.value = name;
   if (!name) {
     switchSettingsTab('profile');
     Toast.error('Digite seu nome');
@@ -4424,11 +4441,15 @@ function showSidePanel(panel) {
     // Saiu do chat: permite que novas mensagens voltem a mostrar o indicador.
     state.chatViewed = false;
   }
+  // O painel de membros pode estar oculto no primeiro cálculo do letreiro.
+  refreshVisibleMarquees();
 }
 
 // Em telas estreitas a sidebar vira uma gaveta
 function toggleSide(open) {
   elements.room?.classList.toggle('side-open', !!open);
+  // A gaveta muda a largura disponível do nome da sala e dos membros.
+  refreshVisibleMarquees();
 }
 
 /** Atualiza o indicador `!` da aba de chat quando há mensagens não lidas. */

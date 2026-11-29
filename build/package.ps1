@@ -175,7 +175,7 @@ $hash = (Get-FileHash -LiteralPath (Join-Path $Destination 'Grape.exe') -Algorit
 $runtimeVersion = (Get-Item -LiteralPath (Join-Path $Destination 'runtime\webview2\msedgewebview2.exe')).VersionInfo.ProductVersion
 $info = @(
     "Grape - distribuição para Windows",
-    ("Versão: 1.0.8"),
+    ("Versão: 1.0.9"),
     ("Compilado em: " + (Get-Date).ToString("yyyy-MM-dd HH:mm:ss")),
     ("Arquitetura: x64"),
     ("Janela: Grape.exe (WinForms + Microsoft Edge WebView2)"),

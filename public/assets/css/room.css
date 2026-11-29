@@ -2033,32 +2033,52 @@ body.is-compact .multi-empty strong { color: var(--text); }
    ============================================ */
 .dock-pair {
   display: flex;
-  align-items: center;
-  gap: 4px;
+  align-items: stretch;
+  gap: 0;
+  flex-shrink: 0;
+  background: var(--panel-2);
+  /* Borda interna: o grupo continua com a mesma altura dos outros botões. */
+  box-shadow: inset 0 0 0 1px var(--line-2);
+  border-radius: var(--radius-md);
+  overflow: hidden;
+  transition: box-shadow var(--transition-fast), background var(--transition-fast);
 }
+/* O botão principal e a seta formam um único controle, como no mic/câmera. */
+.dock-pair .dock-btn {
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+}
+.dock-pair .dock-btn:hover {
+  background: var(--panel-3);
+  border-color: transparent;
+}
+.dock-pair .dock-btn:focus-visible { outline-offset: -3px; }
 .dock-caret {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 24px;
-  height: 44px;
+  width: 26px;
+  height: auto;
+  align-self: stretch;
   flex-shrink: 0;
   padding: 0;
-  border: 1px solid transparent;
-  border-radius: var(--radius-md);
+  border: 0;
+  border-left: 1px solid var(--line-2);
+  border-radius: 0;
   background: transparent;
-  color: var(--text-3);
+  color: var(--text-2);
   cursor: pointer;
-  transition: background var(--transition-fast), color var(--transition-fast), border-color var(--transition-fast);
+  transition: background var(--transition-fast), color var(--transition-fast);
 }
-.dock-caret svg { width: 13px; height: 13px; }
+.dock-caret svg { width: 14px; height: 14px; }
 .dock-caret:hover,
 .dock-caret[aria-expanded="true"] {
   background: var(--panel-3);
-  border-color: var(--line-2);
   color: var(--text);
 }
-.dock-caret:focus-visible { outline: 2px solid var(--focus, var(--accent)); outline-offset: 2px; }
+.dock-caret:focus-visible { outline: 2px solid var(--focus, var(--accent)); outline-offset: -3px; }
 #switch-screen-btn[hidden] { display: none; }
 
 .device-menu {

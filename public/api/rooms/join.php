@@ -52,9 +52,9 @@ if (empty($displayName)) {
     exit;
 }
 
-if (strlen($displayName) > 50) {
+if (mb_strlen($displayName) > 20) {
     http_response_code(400);
-    echo json_encode(['error' => 'O nome deve ter até 50 caracteres']);
+    echo json_encode(['error' => 'O nome deve ter até 20 caracteres']);
     exit;
 }
 

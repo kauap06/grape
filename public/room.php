@@ -256,12 +256,14 @@ $prefsJson = json_encode(
                     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9l6 6 6-6"/></svg>
                 </button>
                 </div>
-                <button class="dock-btn" id="toggle-screen-btn" aria-label="Iniciar transmissão" title="Iniciar transmissão" aria-pressed="false">
-                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="3" width="20" height="14" rx="2"/><path d="M8 21h8M12 17v4"/><path d="M12 13V8M9.5 10.5L12 8l2.5 2.5"/></svg>
-                </button>
-                <button class="dock-btn" id="switch-screen-btn" aria-label="Trocar transmissão" title="Trocar transmissão" hidden>
-                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 7h13a3 3 0 0 1 0 6h-1"/><path d="M7 4L4 7l3 3"/><path d="M20 17H7a3 3 0 0 1 0-6h1"/><path d="M17 14l3 3-3 3"/></svg>
-                </button>
+                <div class="dock-pair dock-screen-pair">
+                    <button class="dock-btn" id="toggle-screen-btn" aria-label="Iniciar transmissão" title="Iniciar transmissão" aria-pressed="false">
+                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="3" width="20" height="14" rx="2"/><path d="M8 21h8M12 17v4"/><path d="M12 13V8M9.5 10.5L12 8l2.5 2.5"/></svg>
+                    </button>
+                    <button class="dock-caret" id="switch-screen-btn" type="button" aria-label="Trocar transmissão" title="Trocar transmissão" hidden>
+                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9l6 6 6-6"/></svg>
+                    </button>
+                </div>
                 <button class="dock-btn dock-leave" id="leave-call-btn" aria-label="Sair da sala" title="Sair da sala">
                     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M10.68 13.31a16 16 0 0 0 3.41 2.6l1.27-1.27a2 2 0 0 1 2.11-.45 12.84 12.84 0 0 0 2.81.7 2 2 0 0 1 1.72 2v3a2 2 0 0 1-2.18 2 19.79 19.79 0 0 1-8.63-3.07 19.42 19.42 0 0 1-3.33-2.67m-2.67-3.34a19.79 19.79 0 0 1-3.07-8.63A2 2 0 0 1 4.11 2h3a2 2 0 0 1 2 1.72 12.84 12.84 0 0 0 .7 2.81 2 2 0 0 1-.45 2.11L8.09 9.91"/><line x1="23" y1="1" x2="1" y2="23"/></svg>
                 </button>
@@ -326,8 +328,8 @@ $prefsJson = json_encode(
                             <div class="profile-avatar" id="profile-avatar-preview" aria-hidden="true"></div>
                             <div class="profile-fields">
                                 <label for="profile-name" class="form-label">Nome</label>
-                                <input type="text" id="profile-name" class="settings-input" maxlength="50" autocomplete="off" placeholder="Seu nome">
-                                <span class="field-hint"><span id="profile-name-count">0</span>/50</span>
+                                <input type="text" id="profile-name" class="settings-input" maxlength="20" autocomplete="off" placeholder="Seu nome">
+                                <span class="field-hint"><span id="profile-name-count">0</span>/20</span>
                             </div>
                         </div>
 

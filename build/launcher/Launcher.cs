@@ -24,15 +24,15 @@ using Microsoft.Win32;
 [assembly: AssemblyProduct("Grape")]
 [assembly: AssemblyCompany("Grape")]
 [assembly: AssemblyCopyright("Grape")]
-[assembly: AssemblyVersion("1.0.8.0")]
-[assembly: AssemblyFileVersion("1.0.8.0")]
-[assembly: AssemblyInformationalVersion("1.0.8")]
+[assembly: AssemblyVersion("1.0.9.0")]
+[assembly: AssemblyFileVersion("1.0.9.0")]
+[assembly: AssemblyInformationalVersion("1.0.9")]
 
 namespace Grape.Launcher
 {
     internal static class AppInfo
     {
-        public const string Version = "1.0.8";
+        public const string Version = "1.0.9";
         public const string Title = "Grape";
         public const string LocalUrl = "https://localhost:8443/";
     }

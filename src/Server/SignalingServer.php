@@ -187,7 +187,7 @@ class SignalingServer implements MessageComponentInterface
     {
         $roomCode = $payload['room_code'] ?? '';
         $sessionId = $payload['session_id'] ?? '';
-        $displayName = $payload['display_name'] ?? 'Anonymous';
+        $displayName = trim((string) ($payload['display_name'] ?? 'Anonymous'));
         $avatarData = $payload['avatar_data'] ?? null;
         $metadata = $payload['metadata'] ?? [];
 
@@ -202,6 +202,13 @@ class SignalingServer implements MessageComponentInterface
         // no join (seria uma forma de escapar de um mute do host).
         unset($metadata['mute_state'], $metadata['mute_by']);
         $displayName = (string) $displayName;
+        if ($displayName === '') {
+            $displayName = 'Jogador';
+        } elseif (mb_strlen($displayName) > 20) {
+            // O nome e curto por regra do produto; nao deixa um cliente antigo
+            // gravar um nome maior que o campo da interface permite editar.
+            $displayName = mb_substr($displayName, 0, 20);
+        }
 
         // Avatar maior que a coluna faria o INSERT falhar (SQLSTATE 22001 / 1406)
         // e o join nunca seria confirmado. Descarta o avatar, nao a entrada na sala.
@@ -486,7 +493,7 @@ class SignalingServer implements MessageComponentInterface
         }
 
         $displayName = trim((string) ($payload['display_name'] ?? ''));
-        if ($displayName === '' || mb_strlen($displayName) > 50) {
+        if ($displayName === '' || mb_strlen($displayName) > 20) {
             $this->sendError($from, 'INVALID_NAME', 'Nome inválido');
             return;
         }
