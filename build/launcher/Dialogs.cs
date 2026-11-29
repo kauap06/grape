@@ -28,7 +28,7 @@ namespace Grape.Launcher
         public CaPromptForm(LauncherContext context)
         {
             Text = "Confiar no certificado do Grape";
-            ClientSize = new Size(640, 474);
+            ClientSize = new Size(640, 326);
             FormBorderStyle = FormBorderStyle.FixedDialog;
             MaximizeBox = false;
             MinimizeBox = false;
@@ -46,55 +46,36 @@ namespace Grape.Launcher
             shield.Image = SystemIcons.Shield.ToBitmap();
             Controls.Add(shield);
 
-            Label title = Theme.Label("Confiar no certificado local do Grape?", 16f, Theme.Text, true);
+            Label title = Theme.Label("Confiar no certificado do Grape?", 16f, Theme.Text, true);
             title.SetBounds(68, 18, 540, 34);
             Controls.Add(title);
 
-            Label intro = Theme.Label("O Grape usa HTTPS neste computador. O Windows precisa confiar na autoridade certificadora (CA) local usada pelo Caddy; sem isso, a janela pode exibir um erro de certificado e o acesso à câmera, ao microfone ou ao compartilhamento de tela pode ser bloqueado.", 9.5f, Theme.Text, false);
-            intro.SetBounds(24, 66, 592, 68);
+            Label intro = Theme.Label("O Grape precisa deste certificado local para abrir com segurança e liberar câmera, microfone e compartilhamento de tela.", 9.5f, Theme.Text, false);
+            intro.SetBounds(24, 66, 592, 44);
             Controls.Add(intro);
 
-            Label runLabel = Theme.Label("Clique em Instalar certificado para executar:", 9f, Theme.Muted, false);
-            runLabel.SetBounds(24, 142, 592, 20);
-            Controls.Add(runLabel);
-
-            TextBox path = new TextBox();
-            path.SetBounds(24, 164, 592, 28);
-            path.ReadOnly = true;
-            path.TabStop = false;
-            path.BorderStyle = BorderStyle.FixedSingle;
-            path.BackColor = Theme.Panel;
-            path.ForeColor = Theme.Text;
-            path.Font = Theme.Mono(8.5f);
-            path.Text = context.InstallerDisplayPath();
-            Controls.Add(path);
-
-            Label note = Theme.Label("O instalador adiciona esta CA ao repositório de Autoridades Raiz Confiáveis do seu usuário. Não são necessários direitos de administrador e a confiança do Windows como um todo não é alterada.", 9f, Theme.Muted, false);
-            note.SetBounds(24, 200, 592, 42);
-            Controls.Add(note);
-
             Panel details = new Panel();
-            details.SetBounds(24, 250, 592, 56);
+            details.SetBounds(24, 124, 592, 64);
             details.BackColor = Theme.Panel;
             Theme.DrawCardBorder(details);
             Controls.Add(details);
 
             Label cert = Theme.Label("Certificado: " + context.CertificateSummary(), 8.5f, Theme.Muted, false);
-            cert.SetBounds(14, 10, 562, 36);
+            cert.SetBounds(14, 10, 562, 44);
             details.Controls.Add(cert);
 
-            Label warning = Theme.Label("Se você pular esta etapa, o Grape pode não carregar e as salas podem não acessar sua câmera ou microfone. Você pode instalar depois em Instalar certificado, na barra de título.", 9f, Theme.Warning, false);
-            warning.SetBounds(24, 316, 592, 54);
-            Controls.Add(warning);
+            Label note = Theme.Label("Você pode instalar depois em Instalar certificado, na barra de título.", 9f, Theme.Muted, false);
+            note.SetBounds(24, 202, 592, 22);
+            Controls.Add(note);
 
-            Button install = Theme.Primary("Instalar certificado");
-            install.SetBounds(340, 402, 166, 40);
+            Button install = Theme.Primary("Instalar");
+            install.SetBounds(350, 262, 150, 40);
             install.DialogResult = DialogResult.Yes;
-            install.Enabled = File.Exists(context.PromptInstallerPath());
+            install.Enabled = context.CertificateKnown && !context.CertificateInstalled;
             Controls.Add(install);
 
             Button skip = Theme.Secondary("Agora não", Theme.Border);
-            skip.SetBounds(514, 402, 102, 40);
+            skip.SetBounds(512, 262, 104, 40);
             skip.DialogResult = DialogResult.No;
             Controls.Add(skip);
 

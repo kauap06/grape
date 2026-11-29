@@ -7,9 +7,9 @@
  * com o codigo em outro computador consultava o banco errado e recebia
  * "Sala nao encontrada".
  *
- * O novo codigo carrega o IPv4 alcancavel do anfitriao, um nonce e um
+ * O novo codigo carrega o IPv4 alcancavel do host, um nonce e um
  * checksum. Assim o convidado resolve o endereco sem depender de um servidor
- * central de salas. O endereco so funciona se o anfitriao estiver alcancavel
+ * central de salas. O endereco so funciona se o host estiver alcancavel
  * (Radmin VPN, LAN ou porta publica encaminhada).
  */
 

@@ -1,6 +1,6 @@
 # Hospedagem Local com Radmin VPN — Grape
 
-Este documento explica como executar o **Grape** localmente, permitindo que o computador anfitrião (host) abrisse uma sala e outros participantes conectados à mesma rede **Radmin VPN** possam acessá-la.
+Este documento explica como executar o **Grape** localmente, permitindo que o computador host abra uma sala e que outros participantes conectados à mesma rede **Radmin VPN** possam acessá-la.
 
 ---
 

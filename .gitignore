@@ -24,6 +24,7 @@ vendor/
 
 # Instalador de CA gerado por make-guest-installer (especifico do host)
 deploy/ca/dist/
+public/ca.crt
 
 # Artefatos de build e distribuicao
 dist/

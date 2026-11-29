@@ -1,5 +1,5 @@
 @echo off
-setlocal enabledelayedexpansion
+setlocal EnableExtensions EnableDelayedExpansion
 
 cd /d "%~dp0.."
 set "PROJECT_DIR=%CD%"
@@ -8,8 +8,10 @@ set "GRAPE_ROOT=%PROJECT_DIR%"
 echo Parando servicos do Grape...
 echo.
 
+REM Encerra somente processos cujo executavel esta dentro DESTA pasta. Nunca
+REM usamos trechos de linha de comando, para nao atingir outro projeto.
 powershell -NoProfile -ExecutionPolicy Bypass -Command ^
-  "$raiz = $env:GRAPE_ROOT; $pids = Get-CimInstance Win32_Process -Filter \"Name='php.exe' or Name='caddy.exe' or Name='mysqld.exe'\" | Where-Object { ($_.ExecutablePath -and $_.ExecutablePath.StartsWith($raiz, [System.StringComparison]::OrdinalIgnoreCase)) -or $_.CommandLine -like '*websocket-server.php*' -or $_.CommandLine -like '*deploy*Caddyfile*' }; foreach ($p in $pids) { try { Stop-Process -Id $p.ProcessId -Force -ErrorAction Stop; Write-Host ('  [ok] processo ' + $p.ProcessId + ' encerrado') } catch {} }"
+  "$raiz = $env:GRAPE_ROOT.TrimEnd('\') + '\'; $alvo = @(Get-Process -Name php,caddy,mysqld -ErrorAction SilentlyContinue | Where-Object { $_.Path -and $_.Path.StartsWith($raiz, [System.StringComparison]::OrdinalIgnoreCase) }); $mysql = @($alvo | Where-Object { $_.ProcessName -eq 'mysqld' }); if ($mysql.Count -gt 0) { $admin = Join-Path $raiz 'portable\mariadb\bin\mariadb-admin.exe'; if (Test-Path $admin) { & $admin --protocol=tcp --host=127.0.0.1 --port=33070 --user=root --connect-timeout=3 shutdown 2>$null | Out-Null; Start-Sleep -Seconds 2 } }; foreach ($p in $alvo) { try { if (Get-Process -Id $p.Id -ErrorAction SilentlyContinue) { Stop-Process -Id $p.Id -Force -ErrorAction Stop; Write-Host ('  [ok] ' + $p.ProcessName + ' PID ' + $p.Id + ' encerrado') } } catch {} }"
 
 echo.
 echo Verificando portas...
@@ -19,7 +21,7 @@ for %%P in (33070 8181 8182 8443) do (
     if errorlevel 1 (
         echo   porta %%P: livre
     ) else (
-        echo   porta %%P: AINDA OCUPADA
+        echo   porta %%P: ainda ocupada por outro programa
         set "LIVRES=0"
     )
 )
@@ -28,8 +30,8 @@ echo.
 if "!LIVRES!"=="1" (
     echo Tudo parado.
 ) else (
-    echo Atencao: alguma porta continua ocupada.
-    echo Se for a 8443, verifique o Apache do XAMPP Control Panel.
+    echo Atencao: alguma porta continua ocupada. O Grape nao encerra processos de terceiros.
 )
 echo.
 if not defined GRAPE_HEADLESS pause
+exit /b 0

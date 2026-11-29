@@ -64,7 +64,7 @@ Composer, copia o runtime WebView2 como diretório real (nunca uma junction) e v
 existirem, ele chama `build\build.ps1`; se `runtime\webview2` não existir, usa o runtime
 fixo de `build\vendor\webview2-runtime`.
 
-O pacote tem aproximadamente 1.623 arquivos / 1,1 GB. Ele inclui `BUILD-INFO.txt` e
+O pacote tem aproximadamente 1.625 arquivos / 1,1 GB. Ele inclui `BUILD-INFO.txt` e
 `LEIA-ME.txt` em português.
 
 Estrutura principal:
@@ -93,7 +93,7 @@ instalador) é regenerado a partir do CA local desta máquina na primeira execu�
 ## 5. Executável único (self-extracting)
 
 ```powershell
-powershell -NoProfile -ExecutionPolicy Bypass -File build\pack-single.ps1 -Version 1.0.1
+powershell -NoProfile -ExecutionPolicy Bypass -File build\pack-single.ps1 -Version 1.0.7
 ```
 
 Saída: `dist\Grape.exe` (aprox. 436 MB) e `dist\Grape.txt` com versão, tamanho e SHA-256.
@@ -102,10 +102,16 @@ Como funciona:
 
 1. O ZIP do pacote é anexado **depois** do executável PE do stub.
 2. Um rodapé de 32 bytes guarda versão ASCII, tamanho do ZIP e o marcador `GRAPESF1`.
-3. Na primeira execução (ou quando a versão muda), o stub extrai para
-   `%LOCALAPPDATA%\Grape\app` e inicia o `Grape.exe` interno.
-4. Nas próximas execuções, o marcador `.payload-version` faz o stub abrir direto.
-5. Um mutex evita duas extrações simultâneas.
+3. Na primeira execução (ou quando a versão muda), o stub valida os arquivos
+   obrigatórios, extrai para `%LOCALAPPDATA%\Grape\app` com progresso e inicia
+   o `Grape.exe` interno.
+4. Nas próximas execuções, o marcador `.payload-version` faz o stub abrir direto
+   sem reextrair. Se o marcador existir mas faltar um arquivo obrigatório, o stub
+   extrai novamente.
+5. Durante a extração, `.payload-extracting` fica na pasta. Se o processo for
+   interrompido, a próxima execução refaz a extração em vez de abrir uma
+   instalação incompleta.
+6. Um mutex evita duas extrações simultâneas e duas instâncias do aplicativo.
 
 Arquivos preservados durante uma atualização:
 
@@ -161,7 +167,8 @@ Se o certificado também estiver no repositório da máquina, removê-lo exige a
 ## 8. Testes e verificação
 
 ```powershell
-# Smoke test sem abrir janela nem alterar estado
+# Smoke test sem abrir janela: inicia os serviços, valida banco/HTTP/HTTPS/WebSocket,
+# grava logs e encerra os serviços no final
 dist\Grape\Grape.exe --smoke-test
 
 # Abrir sem o diálogo de CA (útil em máquina já confiável)

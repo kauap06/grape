@@ -147,7 +147,7 @@ grape-app/
 
 ### Backend (PHP)
 - **API REST**: criação, entrada, saída e status das salas.
-- **Servidor WebSocket**: sinalização em tempo real para WebRTC (SDP, candidatos ICE), chat e comandos de moderação do anfitrião (silenciar, câmera, remover), autorizados pelo id de sessão do criador da sala.
+- **Servidor WebSocket**: sinalização em tempo real para WebRTC (SDP, candidatos ICE), chat e comandos de moderação do host (silenciar, câmera, remover), autorizados pelo id de sessão do criador da sala.
 - **Banco de dados**: persistência de salas e participantes (MariaDB/MySQL).
 - **Sessões**: sessões PHP para identificação no servidor.
 - **Caddy**: terminação TLS e proxy reverso `/ws` para o servidor WebSocket.
@@ -189,7 +189,7 @@ Medições na máquina de referência após os ajustes atuais:
 ## Histórico de mudanças
 
 **Moderação e salas**
-- Moderação do anfitrião: menu individual por participante (silenciar com sincronização do estado audível, desligar a câmera à força e remover sem reconexão automática) e ação de silenciar todos na lista de participantes; quem não é anfitrião recebe `NOT_HOST` ao forjar comandos.
+- Moderação do host: menu individual por participante (silenciar com sincronização do estado audível, desligar a câmera à força e remover sem reconexão automática) e ação de silenciar todos na lista de participantes; quem não é host recebe `NOT_HOST` ao forjar comandos.
 - Código da sala ao lado do nome no cabeçalho — clique para copiar.
 - Coluna `rooms.is_locked` adicionada (capacidade no servidor para uma futura interface de bloqueio da sala).
 
@@ -218,12 +218,15 @@ Medições na máquina de referência após os ajustes atuais:
 - A abertura da câmera agora valida o id do dispositivo salvo e recorre a alternativas (720p → 480p → qualquer câmera), com mensagens de erro em PT-BR.
 
 **Runtime portátil**
-- O projeto agora inclui PHP, MariaDB, Caddy e Composer em `portable/`; o `start-host.bat` não precisa de instalação e só recorre ao `PATH` se uma pasta estiver ausente.
-- O banco incluído é inicializado no primeiro start, e o `database/migrate.php` roda na inicialização.
+- O projeto inclui PHP, MariaDB, Caddy e Composer em `portable/`; o `start-host.bat` não precisa de instalação e não usa `PATH` para os binários obrigatórios.
+- O `Grape.exe` é autoextraível: o bootstrap valida o rodapé `GRAPESF1`, extrai para `%LOCALAPPDATA%\Grape\app`, valida os arquivos obrigatórios e só então abre o launcher. O marcador `.payload-version` evita reextrair uma instalação válida; um marcador `.payload-extracting` faz a próxima execução recuperar uma extração interrompida.
+- O launcher controla a sequência: dependências, banco, serviços, certificado, verificação, WebView2 e abertura. Cada etapa tem timeout configurável por variável `GRAPE_TIMEOUT_*_SECONDS` (20–900 s) e falha mostra etapa, componente e log.
+- O banco incluído é inicializado no primeiro start, e o `database/migrate.php` roda na inicialização. O pacote não inclui `config/local.php` nem `portable/mariadb/data`.
 
 **HTTPS / certificados**
-- O host confia na CA do Caddy pelo diálogo do Grape no primeiro uso (armazenamento do usuário atual, sem administrador).
-- Os convidados recebem **um único** `install-ca.bat` com o certificado embutido — não é preciso enviar um `.crt` separado.
+- O host confia na CA do Caddy pelo diálogo do Grape no primeiro uso. O launcher valida a cadeia (raiz → intermediária → certificado do site), executa `certutil -user -addstore Root` na conta atual e confirma a confiança; não pede administrador nem abre UAC.
+- Se a CA mudou e o cache de certificados do Caddy ficou inconsistente, o launcher remove apenas `%APPDATA%\Caddy\certificates\local` e deixa o Caddy emitir novos certificados; a CA raiz não é apagada sem necessidade.
+- Os convidados recebem **um único** `install-ca.bat` com o certificado embutido — não é preciso enviar um `.crt` separado. O instalador de convidados usa a mesma loja do usuário atual e não pede administrador.
 - Adicionados `test-https.bat` (diagnóstico de confiança) e `remove-ca.bat`.
 
 **Confiabilidade**

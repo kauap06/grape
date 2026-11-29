@@ -57,10 +57,11 @@ $prefsJson = json_encode(
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <meta name="description" content="<?= htmlspecialchars($room->name) ?> - Grape">
     <title><?= htmlspecialchars($room->name) ?> - Grape</title>
+    <link rel="preload" href="<?= $baseUrl ?>/assets/fonts/plus-jakarta-sans-latin.woff2" as="font" type="font/woff2" crossorigin>
     <link rel="stylesheet" href="<?= Url::asset('assets/css/main.css') ?>">
     <link rel="stylesheet" href="<?= Url::asset('assets/css/theme.css') ?>">
     <link rel="stylesheet" href="<?= Url::asset('assets/css/room.css') ?>">
-    <link rel="icon" type="image/png" href="<?= Url::asset('assets/img/logo-grape.png') ?>">
+    <link rel="icon" type="image/png" sizes="32x32" href="<?= Url::asset('assets/img/logo-grape-32.png') ?>">
     <meta name="theme-color" content="#0b0717">
 </head>
 <body class="theme-grape theme-room">
@@ -74,7 +75,7 @@ $prefsJson = json_encode(
         <!-- ============ Sidebar: chamada, participantes e chat ============ -->
         <aside class="side" id="side" aria-label="Chamada">
             <div class="side-brand" aria-hidden="true">
-                <img src="<?= Url::asset('assets/img/logo-grape.png') ?>" width="34" height="33" alt="">
+                <img src="<?= Url::asset('assets/img/logo-grape.png') ?>" width="34" height="33" alt="" decoding="async" fetchpriority="high">
                 <span>grape</span>
             </div>
             <header class="side-head">
@@ -254,7 +255,6 @@ $prefsJson = json_encode(
                 </button>
                 <button class="dock-btn" id="toggle-screen-btn" aria-label="Compartilhar tela" title="Compartilhar tela" aria-pressed="false">
                     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="3" width="20" height="14" rx="2"/><path d="M8 21h8M12 17v4"/><path d="M12 13V8M9.5 10.5L12 8l2.5 2.5"/></svg>
-                    <i class="dock-dot" aria-hidden="true"></i>
                 </button>
                 <button class="dock-btn dock-leave" id="leave-call-btn" aria-label="Sair da sala" title="Sair da sala">
                     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M10.68 13.31a16 16 0 0 0 3.41 2.6l1.27-1.27a2 2 0 0 1 2.11-.45 12.84 12.84 0 0 0 2.81.7 2 2 0 0 1 1.72 2v3a2 2 0 0 1-2.18 2 19.79 19.79 0 0 1-8.63-3.07 19.42 19.42 0 0 1-3.33-2.67m-2.67-3.34a19.79 19.79 0 0 1-3.07-8.63A2 2 0 0 1 4.11 2h3a2 2 0 0 1 2 1.72 12.84 12.84 0 0 0 .7 2.81 2 2 0 0 1-.45 2.11L8.09 9.91"/><line x1="23" y1="1" x2="1" y2="23"/></svg>

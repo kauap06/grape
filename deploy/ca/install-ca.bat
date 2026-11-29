@@ -57,13 +57,13 @@ if not defined CERT if exist "%CADDY_ROOT%" (
 REM 2b) Copia trazida do host, na mesma pasta deste .bat (convidado)
 if not defined CERT if exist "%SCRIPT_DIR%caddy-root.crt" (
     set "CERT=%SCRIPT_DIR%caddy-root.crt"
-    if "%SILENT%"=="0" echo Usando a CA do anfitrião: %SCRIPT_DIR%caddy-root.crt
+    if "%SILENT%"=="0" echo Usando a CA do host: %SCRIPT_DIR%caddy-root.crt
 )
 
 REM 3) Copia trazida do host pelo convidado
 if not defined CERT if exist "%DIST%\caddy-root.crt" (
     set "CERT=%DIST%\caddy-root.crt"
-    if "%SILENT%"=="0" echo Usando a CA do anfitrião: %DIST%\caddy-root.crt
+    if "%SILENT%"=="0" echo Usando a CA do host: %DIST%\caddy-root.crt
 )
 
 REM 4) CA propria (deploy\ca\generate-root-ca.bat)
@@ -76,12 +76,12 @@ if not defined CERT (
     )
     echo ERRO: nenhuma CA encontrada.
     echo.
-    echo No PC do anfitrião ^(que roda o Caddy^): rode bin\start-host.bat uma vez e
+    echo No PC do host ^(que roda o Caddy^): rode bin\start-host.bat uma vez e
     echo   execute este script de novo - a CA do Caddy e criada na primeira
     echo   execucao e fica em:
     echo   %CADDY_ROOT%
     echo.
-    echo Nos convidados: peça ao anfitrião o arquivo caddy-root.crt e rode:
+    echo Nos convidados: peça ao host o arquivo caddy-root.crt e rode:
     echo   install-ca.bat caddy-root.crt
     pause
     exit /b 1

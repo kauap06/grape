@@ -1,0 +1,109 @@
+﻿{
+  "metrics": {
+    "title": "Grape",
+    "url": "https://localhost:8443/",
+    "navigation": {
+      "ttfb": 19,
+      "domContentLoaded": 221,
+      "load": 227,
+      "transfer": 4816,
+      "encoded": 4516,
+      "decoded": 22563
+    },
+    "fcp": 260,
+    "lcp": null,
+    "resourceCount": 9,
+    "resourceTransfer": 122903,
+    "resourceDecoded": 206087,
+    "resources": [
+      {
+        "name": "plus-jakarta-sans-latin.woff2",
+        "type": "link",
+        "transfer": 27648,
+        "encoded": 27348,
+        "decoded": 27348,
+        "duration": 57
+      },
+      {
+        "name": "main.css?v=1795915481",
+        "type": "link",
+        "transfer": 4916,
+        "encoded": 4616,
+        "decoded": 17052,
+        "duration": 46
+      },
+      {
+        "name": "theme.css?v=1795915481",
+        "type": "link",
+        "transfer": 6380,
+        "encoded": 6080,
+        "decoded": 23072,
+        "duration": 55
+      },
+      {
+        "name": "home.css?v=1795915481",
+        "type": "link",
+        "transfer": 5472,
+        "encoded": 5172,
+        "decoded": 18271,
+        "duration": 54
+      },
+      {
+        "name": "logo-grape.png?v=1795915481",
+        "type": "img",
+        "transfer": 24640,
+        "encoded": 24340,
+        "decoded": 24340,
+        "duration": 46
+      },
+      {
+        "name": "home.js?v=1795915481",
+        "type": "script",
+        "transfer": 9716,
+        "encoded": 9416,
+        "decoded": 32486,
+        "duration": 56
+      },
+      {
+        "name": "utils.js?v=20261128",
+        "type": "script",
+        "transfer": 9536,
+        "encoded": 9236,
+        "decoded": 29523,
+        "duration": 14
+      },
+      {
+        "name": "jetbrains-mono-latin.woff2",
+        "type": "css",
+        "transfer": 31732,
+        "encoded": 31432,
+        "decoded": 31432,
+        "duration": 9
+      },
+      {
+        "name": "logo-grape-32.png?v=1795915481",
+        "type": "other",
+        "transfer": 2863,
+        "encoded": 2563,
+        "decoded": 2563,
+        "duration": 44
+      }
+    ],
+    "logo": {
+      "complete": true,
+      "naturalWidth": 128,
+      "naturalHeight": 125,
+      "src": "https://localhost:8443/assets/img/logo-grape.png?v=1795915481"
+    },
+    "favicon": "https://localhost:8443/assets/img/logo-grape-32.png?v=1795915481",
+    "domNodes": 239
+  },
+  "share": {
+    "color": "rgb(78, 227, 160)",
+    "backgroundColor": "color(srgb 0.305882 0.890196 0.627451 / 0.16)",
+    "borderColor": "rgb(78, 227, 160)",
+    "dot": false,
+    "width": 44,
+    "height": 44
+  }
+}

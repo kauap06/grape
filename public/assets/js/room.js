@@ -1293,7 +1293,7 @@ function handleWebSocketMessage(message) {
       handleAdminCameraOff(message.payload);
       break;
     case 'admin-mute-all':
-      if (message.payload?.by !== state.sessionId) Toast.info('O anfitrião silenciou todos');
+      if (message.payload?.by !== state.sessionId) Toast.info('O host silenciou todos');
       break;
     case 'kicked':
       handleKicked(message.payload);
@@ -1745,6 +1745,7 @@ const AUDIO_ACTIVITY_THRESHOLD = 0.02; // amplitude RMS mínima (0 a 1)
 const AUDIO_ACTIVITY_INTERVAL = 250; // ms
 const AUDIO_SILENCE_FRAMES = 3; // medições consecutivas abaixo do threshold
 let audioActivityTimer = null;
+let audioActivityRenderFrame = 0;
 let audioContextResumed = false;
 const audioSilenceCount = new Map(); // sessionId -> medições silenciosas consecutivas
 const audioActivityBuffers = new Map(); // sessionId -> buffer reutilizado
@@ -1839,8 +1840,7 @@ function updateAudioActivity() {
   if (state.audioMonitors.size === 0) {
     if (state.audioActive.size) {
       state.audioActive.clear();
-      renderParticipants();
-      if (state.view.sessionId) renderStage();
+      renderAudioActivityUi();
     }
     return;
   }
@@ -1883,9 +1883,46 @@ function updateAudioActivity() {
     [...nowActive].some((id) => !state.audioActive.has(id));
   if (changed) {
     state.audioActive = nowActive;
-    renderParticipants();
-    if (state.view.sessionId || state.view.grid || isMultiActive()) renderStage();
+    renderAudioActivityUi();
   }
+}
+
+/**
+ * Atualiza apenas os indicadores de voz, sem reconstruir a lista de
+ * participantes ou o palco. Durante uma chamada, várias pessoas podem
+ * começar/parar de falar por segundo; evitar o innerHTML completo aqui
+ * reduz layout, perda de foco e recriação de avatares.
+ */
+function renderAudioActivityUi() {
+  if (audioActivityRenderFrame) return;
+  audioActivityRenderFrame = window.requestAnimationFrame(() => {
+    audioActivityRenderFrame = 0;
+    const active = state.audioActive;
+
+    if (elements.participantsList) {
+      elements.participantsList.querySelectorAll('.person[data-id]').forEach((item) => {
+        item.classList.toggle('audio-active', active.has(item.getAttribute('data-id')));
+      });
+    }
+
+    if (elements.stageGrid) {
+      elements.stageGrid.querySelectorAll('[data-audio-id]').forEach((block) => {
+        const avatar = block.querySelector('.user-avatar');
+        if (avatar) {
+          avatar.classList.toggle('audio-active', active.has(block.getAttribute('data-audio-id')));
+        }
+      });
+    }
+
+    if (!state.view.grid && !isMultiActive()) {
+      const id = state.view.sessionId;
+      if (elements.viewingAvatar) {
+        elements.viewingAvatar.classList.toggle('audio-active', !!id && active.has(id));
+      }
+    } else if (elements.viewingAvatar) {
+      elements.viewingAvatar.classList.remove('audio-active');
+    }
+  });
 }
 
 // ============================================
@@ -2061,7 +2098,7 @@ function applyMuteState(payload) {
     state.media.microphoneMuted = mudo;
 
     if (payload.cause === 'host') {
-      Toast.info(mudo ? 'O anfitrião silenciou seu microfone' : 'O anfitrião ativou seu microfone');
+      Toast.info(mudo ? 'O host silenciou seu microfone' : 'O host ativou seu microfone');
     }
   } else {
     const p = state.participants.get(target);
@@ -3534,7 +3571,7 @@ function renderGrid() {
     if (!status.length) status.push('<span>Só áudio</span>');
 
     return `
-      <button type="button" class="grid-block" data-grid-select="${escapeAttr(id)}" aria-label="Ver ${escapeAttr(p.display_name || 'Jogador')}">
+      <button type="button" class="grid-block" data-grid-select="${escapeAttr(id)}" data-audio-id="${escapeAttr(id)}" aria-label="Ver ${escapeAttr(p.display_name || 'Jogador')}">
         <span class="grid-mic ${micMuted ? 'muted' : ''}">${micIcon}</span>
         ${avatarHtml(p, speaking ? 'audio-active' : '')}
         <span class="grid-name">${name}</span>
@@ -3666,7 +3703,7 @@ function handleAdminCameraOff(payload) {
       broadcastMediaState();
       updateMediaButtons();
       renderAll();
-      Toast.info('O anfitrião desligou sua câmera');
+      Toast.info('O host desligou sua câmera');
     }
     return;
   }
@@ -3873,7 +3910,7 @@ function renderParticipants() {
     const micTitle = locallyMuted ? 'Silenciado para você'
       : flags.deafened ? 'Áudio desligado'
       : flags.mic ? 'Microfone ligado'
-      : alvoMuteState === 'HOST_MUTED' ? 'Silenciado pelo anfitrião'
+      : alvoMuteState === 'HOST_MUTED' ? 'Silenciado pelo host'
       : alvoMuteState === 'SELF_MUTED' ? 'Silenciado pelo participante'
       : 'Microfone desligado';
 
@@ -3886,7 +3923,7 @@ function renderParticipants() {
           <span class="person-text">
             <span class="person-name-row">
               <span class="person-name">${escapeHtml(p.display_name || 'Jogador')}${isSelf ? ' (você)' : ''}</span>
-              ${p.session_id === state.hostSessionId ? '<span class="host-badge" title="Anfitrião da sala">anfitrião</span>' : ''}
+              ${p.session_id === state.hostSessionId ? '<span class="host-badge" title="Host da sala">host</span>' : ''}
             </span>
             <span class="person-sub ${live ? 'is-live' : ''}">${sub}</span>
           </span>

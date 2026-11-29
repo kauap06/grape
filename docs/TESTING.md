@@ -310,6 +310,148 @@ stats.forEach(report => console.log(report.type, report));
 3. **Safari Limitations**: Some screen share features limited
 4. **Mobile Browsers**: Limited WebRTC support on older versions
 
+## Windows launcher and first-run tests
+
+These checks exercise the packaged `Grape.exe`, not only the development batch
+files. Use a disposable root so the real `%LOCALAPPDATA%\Grape\app` is not
+changed:
+
+```powershell
+$env:GRAPE_SFX_ROOT = Join-Path $env:TEMP ('grape-test-' + [guid]::NewGuid())
+dist\Grape.exe --smoke-test
+Get-Content (Join-Path $env:GRAPE_SFX_ROOT 'logs\launcher-smoke.txt')
+```
+
+| Scenario | How to run | Expected result |
+|---|---|---|
+| A. Clean first run | Empty `GRAPE_SFX_ROOT`, double-click `dist\Grape.exe` | Extraction progress, services start, certificate prompt (if untrusted), WebView2 opens, page loads |
+| B. Valid install reopen | Run again after A | No extraction; app opens after the service checks; no duplicate PHP/Caddy/MariaDB |
+| C. Interrupted extraction | Cancel the splash or kill the stub during extraction, then run again | `.payload-extracting` is present; next run re-extracts and validates required files |
+| D. Missing/corrupt payload file | Delete or zero one required file under the root, run again | Bootstrap detects the incomplete payload and re-extracts; no half-installed app opens |
+| E. Database first init | Empty root with no `portable\mariadb\data` | MariaDB initializes, schema/migrations run, health check passes |
+| F. Untrusted certificate | Fresh Caddy CA for the test user | Prompt appears; `certutil -user` succeeds without UAC; HTTPS/WebSocket pass |
+| G. Stale certificate cache | Replace the Caddy CA while cached leaf certificates remain | Launcher removes only `%APPDATA%\Caddy\certificates\local`, Caddy reissues, HTTPS chain validates |
+| H. Port conflict | Hold 8181/8182/8443/33070 with another process | Failure names the stage, component, PID and process; the other process is not killed |
+| I. Shutdown and retry | Close the window during startup and after Ready | Services stop once, ports are released, retry does not duplicate extraction or services |
+
+### Validation run for 1.0.4
+
+The packaged executable was exercised on Windows 10 x64 in November 2026:
+
+| Check | Result |
+|---|---|
+| Clean extraction and `--smoke-test` | PASS; 22.9 s in the final 1.0.4 run |
+| Second run without extraction | PASS; stub about 0.2 s, no extraction |
+| Interrupted extraction, then rerun | PASS; partial tree was re-extracted and smoke passed |
+| Zero-length required file, then rerun | PASS; bootstrap detected it and re-extracted |
+| Certificate prompt and CurrentUser install | PASS; certutil exit 0, trusted=True, page loaded |
+| Stale/invalid local certificate cache | PASS after the 1.0.4 guard rejected self-signed/CA entries |
+| Third-party port conflict | PASS; stage/component/PID reported, holder left alive |
+| Close during database startup | PASS; services stopped and ports released |
+| Clean first-run UI (extraction to page) | PASS; page loaded in 30.1 s; marker 1.0.4; no service left |
+| Normal auto-open and close after Ready | PASS; page loaded in 14.2 s; no owned processes or ports left |
+
+### Validation run for 1.0.5
+
+Version 1.0.5 fixes the blank purple window reported after 1.0.4. The page had
+finished loading, but `MainForm.ShowStage(Ready)` hid the WebView2 control after
+the success callback had shown it. The fix keeps the WebView2 visible on the
+Ready stage and raises it above the loading overlay after navigation succeeds.
+
+| Check | Result |
+|---|---|
+| Packaged clean first run | PASS; extraction completed, marker `1.0.5`, page loaded and shown |
+| Existing 1.0.4 install upgraded by the SFX | PASS; marker changed to `1.0.5`, database and preferences preserved, page shown |
+| Second launch after upgrade | PASS; no extraction, page shown, clean close |
+| WebView2 host visibility after Ready | PASS; `Chrome_WidgetWin_1` visible and page painted |
+| Close after Ready | PASS; no owned PHP/Caddy/MariaDB/WebView2 processes or ports left |
+
+### Validation run for 1.0.6
+
+Version 1.0.6 fixes joining a room hosted on another computer. The launcher
+previously blocked the invite URL as an external navigation, so the WebView2
+reported `CertificateIsInvalid` and the page was destroyed before the guest
+could reach the host. Room URLs are now allowed, and the launcher asks before
+trusting the host certificate.
+
+The host publishes only its public root at `/ca.crt` (the private key never
+leaves `%APPDATA%\Caddy`). On a remote room URL, the launcher downloads that
+root, checks that it is a CA, that its dates are valid and that it signs the
+leaf presented by the host, then offers to install it for the current Windows
+user with `certutil -user`. If the root cannot be downloaded or installed, the
+dialog also offers a session-only trust option. The prompt shows the host,
+subject, expiry and SHA-256 thumbprint; the default button is **No**.
+
+| Check | Result |
+|---|---|
+| Packaged upgrade 1.0.5 -> 1.0.6 | PASS; marker and inner version changed to 1.0.6; smoke test passed |
+| User data preserved by the upgrade | PASS; `config/local.php`, sessions, WebView2 `Local State`, 215 MariaDB files and the `grape_calls` database were unchanged |
+| Clean extraction in a new root | PASS; marker 1.0.6, first database initialization, HTTPS and WebSocket checks passed |
+| Full UI from the packaged app | PASS; page loaded and shown after `WebView2 ready` |
+| Remote room certificate prompt | PASS with a temporary self-signed CA; prompt shown, CurrentUser install succeeded, page loaded |
+| `/ca.crt` from the host | PASS; HTTP 200, `application/x-x509-ca-cert`, public root only |
+| Local room with a browser guest | PASS; guest joined over the host Radmin IPv4 and both sides showed 2 participants |
+| Normal close | PASS; PHP, Caddy and MariaDB stopped and ports released |
+
+Remote room access still depends on the host being reachable: both computers
+must be on the same LAN/Radmin VPN, or the host must have a forwarded port. The
+Windows Firewall must also allow the Caddy process on the private network; if
+Windows asks, choose **Allow**. Grape does not use a central relay, so it cannot
+make a host reachable when the network or firewall blocks port 8443. Codes with
+8 characters are local-only; use a 12-character code for a guest on another
+computer.
+
+The final `dist\Grape.exe` SHA-256 is `6623E6C2D26391BF88A0DC5B1101348D4DB83DB12969E156518584B89B65FE01`
+(457,727,887 bytes). Rebuild it whenever source files change; the hash in
+`dist\Grape.txt` is authoritative for the generated file.
+
+### Validation run for 1.0.7
+
+Version 1.0.7 keeps the room protocol unchanged and refines startup and in-room
+feedback. The SFX splash now shows only the title, `Extraindo os arquivos...`,
+the percentage and Cancel, without per-file names or footer notes. The launcher
+overlay shows only `Iniciando o Grape...`; technical stages remain in
+`launcher.log` and in actionable failure dialogs. The room UI
+uses **host** instead of **anfitrião**, and the screen-share button is fully
+green while sharing, without the old green dot. The logo was reduced from
+220,287 to 24,340 bytes, a 32 px favicon was added, the main font is preloaded,
+static assets are cached for seven days with `stale-while-revalidate`, and the
+speaking indicator now updates classes in a single animation frame instead of
+re-rendering the participant list on every audio event.
+
+| Check | Result |
+|---|---|
+| Packaged upgrade 1.0.6 -> 1.0.7 by the SFX | PASS; marker and `Grape.exe` version changed to 1.0.7; page loaded and shown |
+| Clean SFX extraction into a new root | PASS; splash showed only the title, `Extraindo os arquivos...`, percent and Cancel; marker 1.0.7; page reached Ready |
+| User data preserved | PASS; `config/local.php` hash unchanged (`9923C2D4...`), 17 rooms and 6 preference rows kept; test rooms were removed |
+| Smoke test after upgrade | PASS; HTTPS, certificate and database checks passed, services stopped |
+| Loading overlay | PASS; screenshot shows only `Iniciando o Grape...` and the progress bar |
+| SFX splash | PASS; no per-file status, hint or footer note |
+| Screen-share active state | PASS; computed color and border `rgb(78, 227, 160)`, no `.dock-dot`, 44 x 44 button |
+| Host terminology in the room | PASS; badge reads `host`, no `anfitri` text remains |
+| Cold home load, three runs | Transfer 127,719-127,721 bytes (was 535,984); decoded 228,650 bytes (was 619,207); TTFB 15-19 ms; load 227-293 ms; FCP 260-284 ms |
+| UI detector | PASS; no findings on `index.php`, `room.php` or `room.css` |
+| Normal close after Ready | PASS; PHP, Caddy and MariaDB stopped and ports released |
+
+The cold-load transfer fell by 76.2% and the decoded payload by 63.1%, almost
+entirely because the two 220 KB copies of the logo were replaced by one 24 KB
+image. FCP stayed in the same range as 1.0.6 (264 ms before, 260-284 ms after;
+median 272 ms), so the win is payload and memory, not a claim of faster paint.
+The machine was the same 1280 x 658 WebView2 window, with cache disabled and
+cleared before every run.
+
+The final `dist\Grape.exe` SHA-256 is `4D07468067D34868A6F5CA685B0AA64F1794FA5CD387CC5A3E9CFDC3DA99FDF5`
+(457,558,366 bytes). Rebuild it whenever source files change; the hash in
+`dist\Grape.txt` is authoritative for the generated file.
+
+Stage-specific diagnostics are written to `logs\launcher.log`,
+`logs\start-host.log` and `logs\startup-status.txt`. A failed stage reports
+the stage label, component, exit code (when available) and the log directory.
+The `--smoke-test` flag starts and verifies the local stack without opening a
+window, writes `logs\launcher-smoke.txt`, stops the services and returns a
+non-zero exit code on failure. It still initializes the database and writes
+logs, so it is not a read-only operation.
+
 ## Reporting Issues
 
 When reporting test failures, include:
@@ -319,3 +461,4 @@ When reporting test failures, include:
 4. Console errors
 5. WebRTC internals dump
 6. Network conditions
+7. `logs\launcher.log`, `logs\start-host.log` and `logs\startup-status.txt`

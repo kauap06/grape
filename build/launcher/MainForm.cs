@@ -5,6 +5,7 @@ using System.Drawing.Drawing2D;
 using System.Drawing.Text;
 using System.IO;
 using System.Runtime.InteropServices;
+using System.Security.Cryptography.X509Certificates;
 using System.Text;
 using System.Threading.Tasks;
 using System.Windows.Forms;
@@ -513,7 +514,7 @@ namespace Grape.Launcher
             BackColor = Theme.Background;
             _bar = new LoadingBar();
             _bar.Dock = DockStyle.Top;
-            _label = Theme.Label("Iniciando o Grape", 10f, Theme.Muted, false);
+            _label = Theme.Label("Iniciando o Grape...", 10f, Theme.Muted, false);
             _label.TextAlign = ContentAlignment.MiddleCenter;
             Controls.Add(_bar);
             Controls.Add(_label);
@@ -522,6 +523,13 @@ namespace Grape.Launcher
         public void SetText(string text)
         {
             _label.Text = text ?? string.Empty;
+        }
+
+        public void SetStage(StartupStage stage, string detail)
+        {
+            // A tela de abertura mostra apenas o estado essencial. Detalhes de
+            // cada etapa continuam disponíveis nos logs e em caso de falha.
+            _label.Text = "Iniciando o Grape...";
         }
 
         public void Start()
@@ -692,6 +700,16 @@ namespace Grape.Launcher
         private bool _closing;
         private bool _allowClose;
         private bool _installing;
+        private int _startupGate;
+        private System.Threading.CancellationTokenSource _startupCts;
+        private StartupFailure _lastFailure;
+        private int _navigationGeneration;
+        private bool _pageLoaded;
+        private string _remoteRoomOrigin;
+        private string _pendingNavigationUri;
+        private string _failedRemoteUri;
+        private string _remoteTrustDeniedOrigin;
+        private bool _remoteNavigationCancelled;
 
         public MainForm(LauncherContext context)
         {
@@ -919,49 +937,137 @@ namespace Grape.Launcher
 
         private async Task StartAsync()
         {
-            if (_closing || _startupInProgress) return;
+            if (_closing) return;
+            if (System.Threading.Interlocked.CompareExchange(ref _startupGate, 1, 0) != 0) return;
             _startupInProgress = true;
+            _lastFailure = null;
+            if (_startupCts == null) _startupCts = new System.Threading.CancellationTokenSource();
             try
             {
                 HideError();
-                ShowLoading("Iniciando o Grape");
-                Task<bool> serviceTask = Task.Run(new Func<bool>(_context.StartServices));
-                Exception webError = null;
-                try { await InitializeWebViewAsync(); }
-                catch (Exception ex) { webError = ex; Log.Exception("Could not initialize WebView2", ex); }
+                ShowStage(StartupStage.PreparingDependencies, "Conferindo os arquivos e as portas locais");
 
-                bool servicesOk = false;
-                Exception serviceError = null;
-                try { servicesOk = await serviceTask; }
-                catch (Exception ex) { serviceError = ex; Log.Exception("Service startup failed", ex); }
+                if (!_servicesReady)
+                {
+                    Action<StartupUpdate> progress = delegate(StartupUpdate update)
+                    {
+                        if (_closing || update == null) return;
+                        try
+                        {
+                            BeginInvoke(new Action<StartupUpdate>(ApplyStartupUpdate), new object[] { update });
+                        }
+                        catch { }
+                    };
+
+                    StartupFailure failure = null;
+                    try
+                    {
+                        failure = await Task.Run(delegate
+                        {
+                            return _context.StartServices(progress, _startupCts.Token);
+                        });
+                    }
+                    catch (Exception ex)
+                    {
+                        Log.Exception("Service startup threw", ex);
+                        failure = new StartupFailure();
+                        failure.Stage = StartupStage.StartingServices;
+                        failure.Component = "Serviços";
+                        failure.Detail = "O inicializador de serviços falhou inesperadamente: " + ex.Message;
+                    }
+
+                    if (_closing) return;
+                    if (failure != null)
+                    {
+                        _lastFailure = failure;
+                        _servicesReady = false;
+                        UpdateCertUi();
+                        ShowStartupFailure(failure);
+                        return;
+                    }
+                    _servicesReady = true;
+                    UpdateCertUi();
+                }
+
                 if (_closing) return;
-
-                _servicesReady = servicesOk;
-                UpdateCertUi();
-                if (!servicesOk)
-                {
-                    ShowError("Não foi possível iniciar o Grape", ServiceErrorText(serviceError), false);
-                    return;
-                }
-                if (webError != null)
-                {
-                    ShowError("Não foi possível abrir a janela do Grape", WebViewErrorText(webError), false);
-                    return;
-                }
-
+                ShowStage(StartupStage.PreparingCertificates, "Verificando a confiança do certificado local");
                 await HandleCertificateAsync();
                 if (_closing) return;
+
+                if (!_webViewInitialized)
+                {
+                    ShowStage(StartupStage.InitializingWebView2, "Carregando o navegador integrado");
+                    int webViewSeconds = HealthProbe.ReadTimeoutSeconds("GRAPE_TIMEOUT_WEBVIEW_SECONDS", 60);
+                    try
+                    {
+                        await WithTimeout(InitializeWebViewAsync(), TimeSpan.FromSeconds(webViewSeconds), "WebView2");
+                    }
+                    catch (Exception ex)
+                    {
+                        Log.Exception("Could not initialize WebView2", ex);
+                        StartupFailure failure = new StartupFailure();
+                        failure.Stage = StartupStage.InitializingWebView2;
+                        failure.Component = "WebView2";
+                        failure.Detail = "A janela do Grape não ficou pronta em " + webViewSeconds + " segundos. " + ex.Message;
+                        _lastFailure = failure;
+                        ShowError("Não foi possível abrir a janela do Grape", failure.ToUserText(_context.LogsDir), false);
+                        return;
+                    }
+                }
+
+                if (_closing) return;
+                ShowStage(StartupStage.OpeningApplication, "Carregando a interface do Grape");
                 NavigateApp();
             }
             catch (Exception ex)
             {
                 Log.Exception("Unexpected startup failure", ex);
-                if (!_closing) ShowError("Não foi possível iniciar o Grape", Shorten(ex.Message, 700), false);
+                if (!_closing)
+                {
+                    StartupFailure failure = new StartupFailure();
+                    failure.Stage = StartupStage.Failed;
+                    failure.Component = "Grape";
+                    failure.Detail = ex.Message;
+                    _lastFailure = failure;
+                    ShowError("Não foi possível iniciar o Grape", failure.ToUserText(_context.LogsDir), false);
+                }
             }
             finally
             {
                 _startupInProgress = false;
+                System.Threading.Interlocked.Exchange(ref _startupGate, 0);
             }
+        }
+
+        private static async Task WithTimeout(Task task, TimeSpan timeout, string operation)
+        {
+            Task completed = await Task.WhenAny(task, Task.Delay(timeout));
+            if (completed != task)
+                throw new TimeoutException(operation + " não respondeu dentro do tempo esperado.");
+            await task;
+        }
+
+        private void ApplyStartupUpdate(StartupUpdate update)
+        {
+            if (_closing || update == null || _loading == null) return;
+            _loading.SetStage(update.Stage, update.Detail);
+        }
+
+        private void ShowStage(StartupStage stage, string detail)
+        {
+            if (_loading == null) return;
+            _error.Visible = false;
+            _loading.SetStage(stage, detail);
+            _loading.Visible = true;
+            _loading.Start();
+            _loading.BringToFront();
+            if (_webView != null && stage != StartupStage.Ready) _webView.Visible = false;
+        }
+
+        private void ShowStartupFailure(StartupFailure failure)
+        {
+            string detail = failure == null ? "A inicialização não foi concluída." : failure.ToUserText(_context.LogsDir);
+            ShowError("Não foi possível iniciar o Grape", detail, _context.CertificateKnown && !_context.CertificateInstalled);
         }
 
         private async Task InitializeWebViewAsync()
@@ -1017,6 +1123,7 @@ namespace Grape.Launcher
             core.NavigationCompleted += OnNavigationCompleted;
             core.NewWindowRequested += OnNewWindowRequested;
             core.PermissionRequested += OnPermissionRequested;
+            core.ServerCertificateErrorDetected += OnServerCertificateErrorDetected;
             core.ProcessFailed += OnProcessFailed;
 
             _webViewInitialized = true;
@@ -1027,7 +1134,25 @@ namespace Grape.Launcher
         {
             if (_closing) return;
             if (string.IsNullOrEmpty(e.Uri) || e.Uri == "about:blank") return;
-            if (IsAppUri(e.Uri)) return;
+            _pendingNavigationUri = e.Uri;
+
+            if (IsLocalAppUri(e.Uri))
+            {
+                _remoteRoomOrigin = null;
+                return;
+            }
+
+            if (IsRoomUri(e.Uri))
+            {
+                _remoteRoomOrigin = OriginOf(e.Uri);
+                _remoteTrustDeniedOrigin = null;
+                _remoteNavigationCancelled = false;
+                Log.Write("Remote room navigation allowed: " + e.Uri);
+                return;
+            }
+
+            if (IsRemoteRoomUri(e.Uri)) return;
+
             Log.Write("Blocked external navigation: " + e.Uri);
             e.Cancel = true;
         }
@@ -1035,16 +1160,66 @@ namespace Grape.Launcher
         private void OnNavigationCompleted(object sender, CoreWebView2NavigationCompletedEventArgs e)
         {
             if (_closing) return;
+
+            if (_remoteNavigationCancelled)
+            {
+                _remoteNavigationCancelled = false;
+                if (e.WebErrorStatus == CoreWebView2WebErrorStatus.OperationCanceled)
+                {
+                    BeginInvoke(new Action(NavigateApp));
+                    return;
+                }
+            }
+
             if (e.WebErrorStatus == CoreWebView2WebErrorStatus.OperationCanceled) return;
+            _pageLoaded = true;
+            _navigationGeneration++;
+
             if (e.IsSuccess)
             {
+                _failedRemoteUri = null;
                 _webView.Visible = true;
+                ShowStage(StartupStage.Ready, "Aplicativo aberto");
                 HideLoading();
                 _error.Visible = false;
-                Log.Write("Page loaded: " + AppInfo.LocalUrl);
+                _webView.Visible = true;
+                _webView.BringToFront();
+                string shown = String.IsNullOrEmpty(_pendingNavigationUri) ? AppInfo.LocalUrl : _pendingNavigationUri;
+                Log.Write("Page loaded and shown: " + shown);
                 return;
             }
+
+            bool remote = IsRemoteRoomUri(_pendingNavigationUri) || !String.IsNullOrEmpty(_remoteRoomOrigin);
+            string host = RemoteHostOf(_pendingNavigationUri);
             _webView.Visible = false;
+
+            if (remote)
+            {
+                string remoteDetail = "Não foi possível entrar na sala do host " + host + "." + Environment.NewLine + Environment.NewLine;
+                remoteDetail += "O WebView2 informou: " + e.WebErrorStatus + ".";
+                if (IsCertificateStatus(e.WebErrorStatus))
+                {
+                    remoteDetail += Environment.NewLine + Environment.NewLine;
+                    remoteDetail += "O certificado HTTPS desse host não é confiável neste computador. " +
+                        "Peça ao host o arquivo install-ca.bat ou confirme o certificado quando o Grape perguntar.";
+                }
+                else
+                {
+                    remoteDetail += Environment.NewLine + Environment.NewLine;
+                    remoteDetail += "Confirme que o Grape do host está aberto, que o endereço está correto e que o Firewall do Windows permite a porta 8443.";
+                }
+                remoteDetail += Environment.NewLine + Environment.NewLine + "Registros: " + _context.LogsDir;
+                _failedRemoteUri = _pendingNavigationUri;
+                if (_remoteNavigationCancelled)
+                {
+                    _remoteNavigationCancelled = false;
+                    BeginInvoke(new Action(NavigateApp));
+                    return;
+                }
+                ShowError("Não foi possível entrar na sala do Grape", remoteDetail, false);
+                return;
+            }
+
             string detail = "A página local em " + AppInfo.LocalUrl + " não carregou." + Environment.NewLine + Environment.NewLine;
             detail += "O WebView2 informou: " + e.WebErrorStatus + ".";
             if (IsCertificateStatus(e.WebErrorStatus))
@@ -1059,7 +1234,14 @@ namespace Grape.Launcher
         private void OnNewWindowRequested(object sender, CoreWebView2NewWindowRequestedEventArgs e)
         {
             e.Handled = true;
-            if (IsAppUri(e.Uri) && _webView != null && _webView.CoreWebView2 != null)
+            if (IsRoomUri(e.Uri))
+            {
+                _remoteRoomOrigin = OriginOf(e.Uri);
+                _remoteTrustDeniedOrigin = null;
+                if (_webView != null && _webView.CoreWebView2 != null) _webView.CoreWebView2.Navigate(e.Uri);
+                return;
+            }
+            if (IsAllowedContentUri(e.Uri) && _webView != null && _webView.CoreWebView2 != null)
             {
                 _webView.CoreWebView2.Navigate(e.Uri);
             }
@@ -1071,7 +1253,9 @@ namespace Grape.Launcher
 
         private void OnPermissionRequested(object sender, CoreWebView2PermissionRequestedEventArgs e)
         {
-            if (!IsAppUri(e.Uri))
+            bool allowed = IsAllowedContentUri(e.Uri) ||
+                (String.IsNullOrEmpty(e.Uri) && !String.IsNullOrEmpty(_remoteRoomOrigin));
+            if (!allowed)
             {
                 e.State = CoreWebView2PermissionState.Deny;
                 return;
@@ -1089,6 +1273,119 @@ namespace Grape.Launcher
             }
         }
 
+        private void OnServerCertificateErrorDetected(object sender, CoreWebView2ServerCertificateErrorDetectedEventArgs e)
+        {
+            if (_closing)
+            {
+                e.Action = CoreWebView2ServerCertificateErrorAction.Cancel;
+                return;
+            }
+
+            string requestUri = e.RequestUri;
+            e.Action = CoreWebView2ServerCertificateErrorAction.Cancel;
+            if (!IsRemoteRoomUri(requestUri))
+            {
+                Log.Write("Blocked certificate error outside remote room: " + requestUri + " / " + e.ErrorStatus);
+                return;
+            }
+
+            if (!String.IsNullOrEmpty(_remoteTrustDeniedOrigin) &&
+                IsSameOrigin(requestUri, _remoteTrustDeniedOrigin))
+            {
+                _remoteNavigationCancelled = true;
+                return;
+            }
+
+            Uri parsed = null;
+            try { parsed = new Uri(requestUri); } catch { }
+            if (parsed == null) return;
+            string host = parsed.Host;
+
+            X509Certificate2 root = null;
+            string downloadError = null;
+            Cursor previousCursor = Cursor;
+            try
+            {
+                Cursor = Cursors.WaitCursor;
+                root = CertTool.DownloadRoot(host, parsed.Port, out downloadError);
+            }
+            finally
+            {
+                Cursor = previousCursor;
+            }
+
+            try
+            {
+                if (root == null)
+                {
+                    Log.Write("Remote CA unavailable for " + host + ": " + downloadError);
+                    string unavailable = "Não foi possível obter o certificado público do host " + host + "." +
+                        Environment.NewLine + Environment.NewLine +
+                        "Deseja entrar nesta sala mesmo assim? A conexão não será verificada." +
+                        Environment.NewLine + Environment.NewLine + "Detalhe: " + (downloadError ?? "sem resposta");
+                    DialogResult fallbackWithoutRoot = MessageBox.Show(this, unavailable, "Certificado do host",
+                        MessageBoxButtons.YesNo, MessageBoxIcon.Warning, MessageBoxDefaultButton.Button2);
+                    if (fallbackWithoutRoot == DialogResult.Yes)
+                    {
+                        e.Action = CoreWebView2ServerCertificateErrorAction.AlwaysAllow;
+                        Log.Write("Remote room allowed without certificate validation: " + host);
+                    }
+                    else
+                    {
+                        _remoteNavigationCancelled = true;
+                    }
+                    return;
+                }
+
+                string prompt = "O host " + host + " usa um certificado próprio." + Environment.NewLine + Environment.NewLine +
+                    "Para entrar com segurança, o Grape pode confiar no certificado público desse host nesta conta do Windows. " +
+                    "Isso permite identificar o computador do host, mas não dá acesso aos seus arquivos." + Environment.NewLine + Environment.NewLine +
+                    "Certificado: " + root.Subject + Environment.NewLine +
+                    "Validade: " + root.NotAfter.ToString("dd/MM/yyyy") + Environment.NewLine +
+                    "Impressão digital: " + root.Thumbprint + Environment.NewLine + Environment.NewLine +
+                    "Confiar neste host e entrar?";
+                DialogResult answer = MessageBox.Show(this, prompt, "Certificado do host",
+                    MessageBoxButtons.YesNo, MessageBoxIcon.Question, MessageBoxDefaultButton.Button2);
+                if (answer != DialogResult.Yes)
+                {
+                    _remoteTrustDeniedOrigin = _remoteRoomOrigin;
+                    _remoteNavigationCancelled = true;
+                    Log.Write("Remote certificate declined: " + host + "; thumbprint=" + root.Thumbprint);
+                    return;
+                }
+
+                string installOutput;
+                bool installed = CertTool.InstallRoot(root, out installOutput);
+                Log.Write("Remote CA trust: host=" + host + "; thumbprint=" + root.Thumbprint +
+                    "; installed=" + installed + "; output=" + (installOutput == null ? String.Empty : installOutput.Trim()));
+                if (installed)
+                {
+                    e.Action = CoreWebView2ServerCertificateErrorAction.AlwaysAllow;
+                    return;
+                }
+
+                string failed = "Não foi possível instalar o certificado do host " + host + "." +
+                    Environment.NewLine + Environment.NewLine +
+                    "Deseja entrar nesta sala mesmo assim? A conexão não será verificada." +
+                    Environment.NewLine + Environment.NewLine + "Detalhe: " + (installOutput ?? "sem resposta");
+                DialogResult fallbackAfterInstall = MessageBox.Show(this, failed, "Certificado do host",
+                    MessageBoxButtons.YesNo, MessageBoxIcon.Warning, MessageBoxDefaultButton.Button2);
+                if (fallbackAfterInstall == DialogResult.Yes)
+                {
+                    e.Action = CoreWebView2ServerCertificateErrorAction.AlwaysAllow;
+                    Log.Write("Remote room allowed after CA install failure: " + host);
+                }
+                else
+                {
+                    _remoteNavigationCancelled = true;
+                }
+            }
+            finally
+            {
+                if (root != null) root.Dispose();
+            }
+        }
+
         private void OnProcessFailed(object sender, CoreWebView2ProcessFailedEventArgs e)
         {
             if (_closing) return;
@@ -1099,7 +1396,7 @@ namespace Grape.Launcher
                 "Registros: " + _context.LogsDir, false);
         }
 
-        private bool IsAppUri(string uri)
+        private bool IsLocalAppUri(string uri)
         {
             try
             {
@@ -1110,6 +1407,92 @@ namespace Grape.Launcher
                     string.Equals(parsed.Host, _context.RadminIp, StringComparison.OrdinalIgnoreCase);
             }
             catch { return false; }
+        }
+
+        private bool IsAllowedContentUri(string uri)
+        {
+            if (IsLocalAppUri(uri)) return true;
+            return IsRemoteRoomUri(uri);
+        }
+
+        private bool IsRemoteRoomUri(string uri)
+        {
+            if (String.IsNullOrEmpty(uri) || String.IsNullOrEmpty(_remoteRoomOrigin)) return false;
+            if (IsLocalAppUri(uri)) return false;
+            return IsSameOrigin(uri, _remoteRoomOrigin);
+        }
+
+        /// <summary>
+        /// Reconhece somente links de sala do Grape. Depois de aceitar um
+        /// host, os assets e o WebSocket do mesmo host continuam liberados.
+        /// </summary>
+        private static bool IsRoomUri(string uri)
+        {
+            try
+            {
+                Uri parsed = new Uri(uri);
+                if (parsed.Scheme != "https") return false;
+                if (!String.IsNullOrEmpty(parsed.UserInfo)) return false;
+                string path = parsed.AbsolutePath.TrimEnd('/');
+                if (!path.EndsWith("/room.php", StringComparison.OrdinalIgnoreCase)) return false;
+                string code = QueryValue(parsed.Query, "code");
+                if (String.IsNullOrEmpty(code)) return false;
+                code = code.Trim();
+                if (code.Length < 6 || code.Length > 16) return false;
+                foreach (char character in code)
+                {
+                    if (!((character >= 'A' && character <= 'Z') ||
+                          (character >= 'a' && character <= 'z') ||
+                          (character >= '0' && character <= '9'))) return false;
+                }
+                return true;
+            }
+            catch { return false; }
+        }
+
+        private static string QueryValue(string query, string key)
+        {
+            if (String.IsNullOrEmpty(query)) return null;
+            string value = query.TrimStart('?');
+            foreach (string part in value.Split('&'))
+            {
+                if (part.Length == 0) continue;
+                int equals = part.IndexOf('=');
+                string name = equals < 0 ? part : part.Substring(0, equals);
+                if (!String.Equals(Uri.UnescapeDataString(name), key, StringComparison.OrdinalIgnoreCase)) continue;
+                return equals < 0 ? String.Empty : Uri.UnescapeDataString(part.Substring(equals + 1));
+            }
+            return null;
+        }
+
+        private static string OriginOf(string uri)
+        {
+            try
+            {
+                Uri parsed = new Uri(uri);
+                return parsed.GetLeftPart(UriPartial.Authority);
+            }
+            catch { return null; }
+        }
+
+        private static bool IsSameOrigin(string first, string second)
+        {
+            try
+            {
+                if (String.IsNullOrEmpty(first) || String.IsNullOrEmpty(second)) return false;
+                Uri a = new Uri(first);
+                Uri b = new Uri(second);
+                return String.Equals(a.Scheme, b.Scheme, StringComparison.OrdinalIgnoreCase) &&
+                    String.Equals(a.Host, b.Host, StringComparison.OrdinalIgnoreCase) &&
+                    a.Port == b.Port;
+            }
+            catch { return false; }
+        }
+
+        private static string RemoteHostOf(string uri)
+        {
+            try { return new Uri(uri).Host; }
+            catch { return "host"; }
         }
 
         private static bool IsCertificateStatus(CoreWebView2WebErrorStatus status)
@@ -1126,16 +1509,32 @@ namespace Grape.Launcher
                 return;
             }
             HideError();
-            ShowLoading("Carregando o Grape");
+            ShowStage(StartupStage.OpeningApplication, "Carregando a interface do Grape");
+            _pageLoaded = false;
+            _failedRemoteUri = null;
+            int generation = ++_navigationGeneration;
             try
             {
                 _webView.CoreWebView2.Navigate(AppInfo.LocalUrl);
+                WatchNavigationAsync(generation);
             }
             catch (Exception ex)
             {
                 Log.Exception("Could not navigate WebView2", ex);
                 ShowError("Não foi possível carregar a página do Grape", Shorten(ex.Message, 700) + Environment.NewLine + Environment.NewLine + "Registros: " + _context.LogsDir, false);
             }
+        }
+
+        private async void WatchNavigationAsync(int generation)
+        {
+            int seconds = HealthProbe.ReadTimeoutSeconds("GRAPE_TIMEOUT_PAGE_SECONDS", 45);
+            await Task.Delay(TimeSpan.FromSeconds(seconds));
+            if (_closing || generation != _navigationGeneration || _pageLoaded) return;
+            Log.Write("Page navigation watchdog fired after " + seconds + " seconds.");
+            ShowError("A página do Grape não respondeu",
+                "A interface local não terminou de carregar em " + seconds + " segundos." + Environment.NewLine + Environment.NewLine +
+                "Os serviços continuam ativos. Use Tentar novamente para recarregar a página." + Environment.NewLine + Environment.NewLine +
+                "Registros: " + _context.LogsDir, false);
         }
 
         private async Task HandleCertificateAsync()
@@ -1147,7 +1546,6 @@ namespace Grape.Launcher
                 return;
             }
             if (!_context.CertificateKnown) return;
-            if (!_context.FirstRun) return;
 
             Log.Write("Certificate prompt opening: known=" + _context.CertificateKnown + "; installed=" + _context.CertificateInstalled + "; firstRun=" + _context.FirstRun);
             bool accepted = false;
@@ -1189,7 +1587,7 @@ namespace Grape.Launcher
 
         private async Task<CaInstallResult> InstallCertificateWithBusyAsync()
         {
-            BusyForm busy = new BusyForm("Instalando certificado", "O Windows pode pedir a confirmação do certificado. Esta janela fecha automaticamente quando o instalador terminar.");
+            BusyForm busy = new BusyForm("Instalando certificado", "Aguarde...");
             busy.Show(this);
             CaInstallResult result = null;
             try
@@ -1303,21 +1701,41 @@ namespace Grape.Launcher
         private async void OnRetryClicked(object sender, EventArgs e)
         {
             if (_closing || _startupInProgress) return;
-            HideError();
-            if (!_servicesReady)
+            if (!String.IsNullOrEmpty(_failedRemoteUri))
             {
-                await StartAsync();
+                string target = _failedRemoteUri;
+                _failedRemoteUri = null;
+                NavigateRemote(target);
                 return;
             }
-            if (!_webViewInitialized)
+            await StartAsync();
+        }
+
+        private void NavigateRemote(string uri)
+        {
+            if (_closing) return;
+            if (!_webViewInitialized || _webView == null || _webView.CoreWebView2 == null)
             {
-                ShowLoading("Preparando o Grape");
-                try { await InitializeWebViewAsync(); }
-                catch (Exception ex) { Log.Exception("WebView2 retry failed", ex); ShowError("Não foi possível abrir a janela do Grape", WebViewErrorText(ex), false); return; }
-                if (!_webViewInitialized) return;
+                ShowError("Não foi possível abrir a sala do Grape", "O navegador integrado não está pronto." + Environment.NewLine + Environment.NewLine + "Registros: " + _context.LogsDir, false);
+                return;
             }
-            if (_context.FirstRun) await HandleCertificateAsync();
-            if (!_closing) NavigateApp();
+            try
+            {
+                HideError();
+                ShowStage(StartupStage.OpeningApplication, "Entrando na sala do host");
+                _pageLoaded = false;
+                _remoteRoomOrigin = OriginOf(uri);
+                _remoteTrustDeniedOrigin = null;
+                _remoteNavigationCancelled = false;
+                _navigationGeneration++;
+                Log.Write("Navigating to remote room: " + uri);
+                _webView.CoreWebView2.Navigate(uri);
+            }
+            catch (Exception ex)
+            {
+                Log.Exception("Could not navigate to remote room", ex);
+                ShowError("Não foi possível abrir a sala do Grape", Shorten(ex.Message, 700) + Environment.NewLine + Environment.NewLine + "Registros: " + _context.LogsDir, false);
+            }
         }
 
         private void OnLogsClicked(object sender, EventArgs e)
@@ -1345,6 +1763,7 @@ namespace Grape.Launcher
             e.Cancel = true;
             if (_closing) return;
             _closing = true;
+            try { if (_startupCts != null) _startupCts.Cancel(); } catch { }
             if (_closeButton != null) _closeButton.Enabled = false;
             if (_minButton != null) _minButton.Enabled = false;
             if (_maxButton != null) _maxButton.Enabled = false;
@@ -1361,6 +1780,7 @@ namespace Grape.Launcher
             Log.Write("Form closed: reason=" + e.CloseReason);
             try { if (_shareIndicatorHider != null) _shareIndicatorHider.Dispose(); } catch { }
             try { if (_loading != null) _loading.Stop(); } catch { }
+            try { if (_startupCts != null) _startupCts.Dispose(); } catch { }
             try { if (_tips != null) _tips.Dispose(); } catch { }
             try { if (_webView != null) _webView.Dispose(); } catch { }
             try { _context.Dispose(); } catch { }

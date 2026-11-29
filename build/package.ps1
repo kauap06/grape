@@ -1,4 +1,4 @@
-﻿[CmdletBinding()]
+[CmdletBinding()]
 param(
     [string]$Destination = "",
     [switch]$SkipComposer
@@ -85,7 +85,11 @@ Copy-Item -LiteralPath (Join-Path $root 'composer.lock') -Destination $Destinati
 # Application code, services and assets
 foreach ($folder in @('bin', 'database', 'public', 'server', 'src')) {
     Write-Host ("  copying " + $folder)
-    Copy-Tree -Source (Join-Path $root $folder) -Target (Join-Path $Destination $folder)
+    $exclude = @()
+    # A CA publica e gerada por start-host.bat em cada instalacao; nunca
+    # empacotar a CA da maquina que fez o build.
+    if ($folder -eq 'public') { $exclude = @('ca.crt') }
+    Copy-Tree -Source (Join-Path $root $folder) -Target (Join-Path $Destination $folder) -ExcludeFiles $exclude
 }
 
 # Config: never ship the generated local credentials
@@ -140,12 +144,33 @@ if (Test-Path -LiteralPath (Join-Path $Destination 'portable\mariadb\data')) {
 if (-not (Test-Path -LiteralPath (Join-Path $Destination 'runtime\webview2\msedgewebview2.exe'))) {
     throw "The packaged WebView2 runtime is incomplete."
 }
+$requiredPackageFiles = @(
+    'bin\start-host.bat',
+    'bin\stop-host.bat',
+    'database\bootstrap.php',
+    'database\migrate.php',
+    'database\healthcheck.php',
+    'deploy\Caddyfile',
+    'deploy\ca\make-guest-installer.bat',
+    'deploy\ca\guest-installer-template.bat',
+    'portable\php\php.exe',
+    'portable\caddy\caddy.exe',
+    'portable\mariadb\bin\mysqld.exe',
+    'portable\mariadb\bin\mariadb-install-db.exe',
+    'portable\mariadb\bin\mariadb-admin.exe',
+    'public\index.php'
+)
+foreach ($relative in $requiredPackageFiles) {
+    if (-not (Test-Path -LiteralPath (Join-Path $Destination $relative))) {
+        throw "The package is missing a required file: $relative"
+    }
+}
 
 $hash = (Get-FileHash -LiteralPath (Join-Path $Destination 'Grape.exe') -Algorithm SHA256).Hash
 $runtimeVersion = (Get-Item -LiteralPath (Join-Path $Destination 'runtime\webview2\msedgewebview2.exe')).VersionInfo.ProductVersion
 $info = @(
     "Grape - distribuição para Windows",
-    ("Versão: 1.0.1"),
+    ("Versão: 1.0.7"),
     ("Compilado em: " + (Get-Date).ToString("yyyy-MM-dd HH:mm:ss")),
     ("Arquitetura: x64"),
     ("Janela: Grape.exe (WinForms + Microsoft Edge WebView2)"),

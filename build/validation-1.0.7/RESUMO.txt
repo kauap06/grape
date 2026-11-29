@@ -1,0 +1,25 @@
+Grape 1.0.7 - validacao
+
+SFX: 457.558.366 bytes
+SHA256: 4D07468067D34868A6F5CA685B0AA64F1794FA5CD387CC5A3E9CFDC3DA99FDF5
+Atualizacao 1.0.6 -> 1.0.7: OK (marcador e versao interna 1.0.7)
+Extracao limpa do SFX em raiz nova: OK (marcador 1.0.7, pagina Ready)
+Splash do SFX: somente titulo, 'Extraindo os arquivos...', porcentagem e Cancelar
+config/local.php preservado: SHA256 9923C2D4A90ADE0DA70C80E1A16CD138583D3706D67604FF82F35418D443E801
+Banco: 17 salas e 6 preferencias preservadas; salas de teste removidas
+Smoke test: PASS
+Fechamento normal: PASS; portas 8181, 8182, 8443 e 33070 liberadas
+
+Carregamento frio (3 execucoes, cache limpo):
+- transferencia: 127.719 a 127.721 bytes (antes 535.984; -76,2%)
+- decodificado: 228.650 bytes (antes 619.207; -63,1%)
+- FCP: 260 a 284 ms (mediana 272 ms; antes 264 ms)
+- load: 227 a 293 ms; TTFB: 15 a 19 ms
+
+UI:
+- overlay do launcher mostra somente 'Iniciando o Grape...'
+- botao de compartilhar ativo: rgb(78, 227, 160), sem .dock-dot
+- badge 'host'; nenhum texto 'anfitri'
+- detector Impeccable: sem achados
+
+Arquivos: home.png, room.png, loading.png, sfx-splash.png, run-1..3.json, home-metrics.json

@@ -1,0 +1,12 @@
+Grape launcher smoke test
+Time: 2026-11-28 18:14:53Z
+Root: C:\Users\kaua\AppData\Local\Temp\grape-104-final-20261128-181412
+HTTPS ready: True
+Certificate known: True
+Certificate installed: True
+Certificate thumbprint: 8EE3E7413E0755E83052DF31406DD1ED2A49301C
+First run marker pending: False
+Installer: deploy\ca\dist\install-ca.bat
+Radmin IPv4: 26.22.182.86
+Services stopped: true
+Smoke test: PASS

@@ -62,26 +62,32 @@ https://<IP>:8443, https://localhost:8443 {
 
 ---
 
-## 3. No host: automático
+## 3. No host: confirmação no Grape, instalação automática
 
-Ao rodar `bin/start-host.bat`, depois de subir os serviços, o script:
+No fluxo normal, o usuário abre apenas `Grape.exe`. Depois que o HTTPS local
+está respondendo e a CA do Caddy foi criada, o launcher verifica a cadeia do
+certificado e mostra uma única pergunta: **"Confiar no certificado local do
+Grape?"**. Ao clicar em **Instalar certificado**, o próprio launcher executa
+`certutil -user -addstore Root` na conta atual. Não abre UAC, não instala o
+certificado para todos os usuários, não pede administrador e não executa
+`install-ca.bat`.
 
-1. confia na CA do Caddy **para o usuário atual** (`certutil -user`, sem
-   administrador);
-2. deixa uma cópia em `deploy\ca\dist\caddy-root.crt`;
-3. gera o instalador de convidados `deploy\ca\dist\install-ca.bat`.
+O launcher então:
 
-Saída esperada no console:
+1. valida a CA (validade, cadeia e thumbprint) e a confiança já existente;
+2. instala a CA somente no usuário atual, se ainda não estiver confiável;
+3. confirma a instalação consultando novamente a loja do usuário;
+4. deixa uma cópia em `deploy\ca\dist\caddy-root.crt`;
+5. gera o instalador de convidados `deploy\ca\dist\install-ca.bat`.
 
-```
-Certificado HTTPS confiado neste PC (CA do Caddy).
-...
-Certificate: a CA do Caddy foi confiada neste PC automaticamente.
-  Para os convidados nao verem aviso de certificado, envie UM arquivo:
-    deploy\ca\dist\install-ca.bat
-```
+Se a CA já estiver confiável, a pergunta não aparece. Se a CA mudou ou o cache
+de certificados do Caddy ficou inconsistente, o launcher remove apenas
+`%APPDATA%\Caddy\certificates\local` e deixa o Caddy emitir novamente; a CA
+raiz e a confiança existente não são apagadas sem necessidade.
 
-É idempotente: rodar de novo não duplica nada e não pede nada.
+O modo manual de desenvolvimento (`bin\start-host.bat` sem launcher) continua
+confiando na CA com `install-ca.bat /silent` e gera o instalador de convidados.
+O launcher não usa esse caminho e nunca abre o instalador antigo.
 
 ---
 
@@ -97,7 +103,7 @@ Pronto! Este PC agora confia no certificado do Grape.
 - Não precisa do `.crt` separado: o certificado do host vai **embutido** no
   `.bat` (variável `GRAPE_CA_B64`).
 - Não precisa de administrador: instala na loja do usuário atual.
-- Depois de instalar, basta abrir o Grape e digitar o código de 12 caracteres no campo **Entrar**. O código já aponta para o endereço do anfitrião.
+- Depois de instalar, basta abrir o Grape e digitar o código de 12 caracteres no campo **Entrar**. O código já aponta para o endereço do host.
 
 Se o arquivo for gerado de novo (porque a CA do host mudou), **reenvie** o
 `install-ca.bat` atualizado aos convidados.

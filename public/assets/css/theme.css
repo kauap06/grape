@@ -436,7 +436,6 @@ body.is-compact .field-hint,
 body.is-compact .view-tab-label { color: var(--text-2); }
 body.is-compact .status-dot,
 body.is-compact .live-pip,
-body.is-compact .dock-dot { box-shadow: none; }
 body.is-compact .live-pip { background: var(--live); }
 
 /* Aba ativa e item selecionado: apenas o traço neutro */

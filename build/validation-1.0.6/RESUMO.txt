@@ -1,0 +1,36 @@
+Grape 1.0.6 - validacao empacotada
+
+Correcao principal: entrar em sala hospedada em outro computador. O launcher
+bloqueava a URL do convite como navegacao externa e o WebView2 mostrava
+CertificateIsInvalid. Agora a URL da sala e permitida, o certificado publico do
+anfitriao e baixado em /ca.crt, validado contra a cadeia TLS e instalado para o
+usuario atual somente depois da confirmacao.
+
+Correcao de dados: a atualizacao preserva config/local.php, data/, logs/,
+portable/mariadb/data/ e deploy/ca/dist/. Nenhuma preferencia do WebView2 ou
+banco local e apagada.
+
+Testes executados:
+- Atualizacao de 1.0.5 para 1.0.6 pelo dist\Grape.exe: marcador 1.0.6;
+  local.php, sessoes, WebView2 Local State, 215 arquivos do MariaDB e o banco
+  grape_calls preservados; smoke test PASS.
+- Extracao limpa em uma raiz temporaria: banco inicial criado, HTTPS e
+  WebSocket verificados; smoke test PASS.
+- Interface completa no pacote: pagina carregada e exibida.
+- Sala remota: prompt de certificado, instalacao CurrentUser e pagina carregada
+  com uma CA autoassinada de teste; CA temporaria removida depois.
+- Sala local com convidado no Chrome: codigo GDJMMNXY43QA, ambos os lados com
+  2 participantes pela IPv4 do Radmin.
+- /ca.crt servido pelo anfitriao: HTTP 200, application/x-x509-ca-cert, 627
+  bytes, somente a raiz publica.
+- Fechamento: zero processos PHP/Caddy/MariaDB e portas 33070/8181/8182/8443
+  livres.
+
+Limitacao de rede: o convidado precisa alcancar a porta 8443 do anfitriao
+(LAN, Radmin VPN ou porta encaminhada) e o Firewall do Windows precisa permitir
+o Caddy na rede privada. O Grape nao usa relay central. Codigos de 8 caracteres
+continuam apenas locais; use o codigo de 12 caracteres.
+
+Hash SHA-256:
+dist\Grape.exe       6623E6C2D26391BF88A0DC5B1101348D4DB83DB12969E156518584B89B65FE01
+dist\Grape\Grape.exe 0116741494CCB89FCD60E2A9330C1196527EF9762EA4FCBBD13399AEE763A1A9

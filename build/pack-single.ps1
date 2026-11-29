@@ -1,8 +1,8 @@
-﻿[CmdletBinding()]
+[CmdletBinding()]
 param(
     [string]$Source = "",
     [string]$Output = "",
-    [string]$Version = "1.0.1",
+    [string]$Version = "1.0.7",
     [switch]$SkipCompile,
     [switch]$KeepPayload,
     [ValidateSet("Optimal", "Fastest")]

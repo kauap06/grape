@@ -6,6 +6,7 @@ using System.IO;
 using System.Linq;
 using System.Net;
 using System.Net.NetworkInformation;
+using System.Net.Security;
 using System.Net.Sockets;
 using System.Reflection;
 using System.Runtime.InteropServices;
@@ -23,15 +24,15 @@ using Microsoft.Win32;
 [assembly: AssemblyProduct("Grape")]
 [assembly: AssemblyCompany("Grape")]
 [assembly: AssemblyCopyright("Grape")]
-[assembly: AssemblyVersion("1.0.1.0")]
-[assembly: AssemblyFileVersion("1.0.1.0")]
-[assembly: AssemblyInformationalVersion("1.0.1")]
+[assembly: AssemblyVersion("1.0.7.0")]
+[assembly: AssemblyFileVersion("1.0.7.0")]
+[assembly: AssemblyInformationalVersion("1.0.7")]
 
 namespace Grape.Launcher
 {
     internal static class AppInfo
     {
-        public const string Version = "1.0.1";
+        public const string Version = "1.0.7";
         public const string Title = "Grape";
         public const string LocalUrl = "https://localhost:8443/";
     }
@@ -174,6 +175,7 @@ namespace Grape.Launcher
     {
         public string Thumbprint;
         public string Subject;
+        public DateTime NotBefore;
         public DateTime NotAfter;
     }
 
@@ -190,6 +192,7 @@ namespace Grape.Launcher
                     CertificateInfo info = new CertificateInfo();
                     info.Thumbprint = Normalize(cert.Thumbprint);
                     info.Subject = cert.Subject;
+                    info.NotBefore = cert.NotBefore;
                     info.NotAfter = cert.NotAfter;
                     return info;
                 }
@@ -277,7 +280,76 @@ namespace Grape.Launcher
             return false;
         }
 
-        private static byte[] ReadDer(string path)
+        public static bool HasValidChain(X509Certificate2 leaf, string caPath, out string error)
+        {
+            error = null;
+            X509Certificate2 root = null;
+            X509Certificate2 intermediate = null;
+            try
+            {
+                byte[] rootDer = ReadDer(caPath);
+                if (rootDer == null) { error = "A CA local não pôde ser lida para validar o certificado HTTPS."; return false; }
+                root = new X509Certificate2(rootDer);
+                if (root.NotBefore > DateTime.Now) { error = "A autoridade certificadora local ainda não é válida."; return false; }
+                if (root.NotAfter <= DateTime.Now) { error = "A autoridade certificadora local está expirada."; return false; }
+
+                string intermediatePath = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData),
+                    "Caddy", "pki", "authorities", "local", "intermediate.crt");
+                try
+                {
+                    if (File.Exists(intermediatePath))
+                    {
+                        byte[] intermediateDer = ReadDer(intermediatePath);
+                        if (intermediateDer != null) intermediate = new X509Certificate2(intermediateDer);
+                    }
+                }
+                catch { intermediate = null; }
+
+                bool anchored = false;
+                using (X509Chain chain = new X509Chain())
+                {
+                    chain.ChainPolicy.RevocationMode = X509RevocationMode.NoCheck;
+                    chain.ChainPolicy.VerificationFlags = X509VerificationFlags.AllowUnknownCertificateAuthority;
+                    chain.ChainPolicy.ExtraStore.Add(root);
+                    if (intermediate != null) chain.ChainPolicy.ExtraStore.Add(intermediate);
+                    chain.Build(leaf);
+                    foreach (X509ChainElement element in chain.ChainElements)
+                    {
+                        if (String.Equals(Normalize(element.Certificate.Thumbprint), Normalize(root.Thumbprint), StringComparison.OrdinalIgnoreCase))
+                        {
+                            anchored = true;
+                            break;
+                        }
+                    }
+                    foreach (X509ChainStatus status in chain.ChainStatus)
+                    {
+                        if (status.Status == X509ChainStatusFlags.NoError) continue;
+                        if (status.Status == X509ChainStatusFlags.UntrustedRoot) continue;
+                        if (status.Status == X509ChainStatusFlags.PartialChain && anchored) continue;
+                        error = "O certificado HTTPS local não é válido para a CA do Grape (" + status.Status + ").";
+                        return false;
+                    }
+                }
+                if (!anchored)
+                {
+                    error = "O certificado HTTPS não foi emitido pela autoridade local do Grape.";
+                    return false;
+                }
+                return true;
+            }
+            catch (Exception ex)
+            {
+                error = "Não foi possível validar o certificado HTTPS local: " + ex.Message;
+                return false;
+            }
+            finally
+            {
+                if (intermediate != null) intermediate.Dispose();
+                if (root != null) root.Dispose();
+            }
+        }
+
+        public static byte[] ReadDer(string path)
         {
             string text = File.ReadAllText(path);
             const string begin = "-----BEGIN CERTIFICATE-----";
@@ -293,6 +365,266 @@ namespace Grape.Launcher
             byte[] raw = File.ReadAllBytes(path);
             if (raw.Length > 2 && raw[0] == 0x30) return raw;
             return null;
+        }
+
+        /// <summary>
+        /// Baixa o certificado publico da CA do host em /ca.crt. A conexao
+        /// e aceita somente para essa leitura; o certificado baixado e validado
+        /// contra a cadeia TLS apresentada antes de ser oferecido ao usuario.
+        /// </summary>
+        public static X509Certificate2 DownloadRoot(string host, int port, out string error)
+        {
+            error = null;
+            X509Certificate2 leaf = null;
+            List<X509Certificate2> presented = new List<X509Certificate2>();
+            try
+            {
+                string url = "https://" + host + ":" + port.ToString(CultureInfo.InvariantCulture) + "/ca.crt";
+                HttpWebRequest request = (HttpWebRequest)WebRequest.Create(url);
+                request.Method = "GET";
+                request.Timeout = 8000;
+                request.ReadWriteTimeout = 8000;
+                request.AllowAutoRedirect = false;
+                request.KeepAlive = false;
+                request.Proxy = null;
+                request.UserAgent = "Grape/1.0";
+                request.ServerCertificateValidationCallback = delegate(object sender, X509Certificate certificate, X509Chain chain, SslPolicyErrors errors)
+                {
+                    try
+                    {
+                        if (certificate != null) leaf = new X509Certificate2(certificate);
+                        if (chain != null)
+                        {
+                            foreach (X509ChainElement element in chain.ChainElements)
+                            {
+                                try { presented.Add(new X509Certificate2(element.Certificate.RawData)); }
+                                catch { }
+                            }
+                        }
+                    }
+                    catch { }
+                    // A leitura do certificado publico precisa acontecer antes de
+                    // existir confianca. A identidade e validada logo abaixo.
+                    return true;
+                };
+
+                byte[] body;
+                using (HttpWebResponse response = (HttpWebResponse)request.GetResponse())
+                using (Stream input = response.GetResponseStream())
+                using (MemoryStream buffer = new MemoryStream())
+                {
+                    if (response.StatusCode != HttpStatusCode.OK)
+                    {
+                        error = "O host respondeu " + response.StatusCode + " ao pedir o certificado.";
+                        return null;
+                    }
+                    const int maxCertificateBytes = 64 * 1024;
+                    byte[] chunk = new byte[8192];
+                    int read;
+                    while (input != null && (read = input.Read(chunk, 0, chunk.Length)) > 0)
+                    {
+                        if (buffer.Length + read > maxCertificateBytes)
+                        {
+                            error = "O arquivo de certificado do host e grande demais.";
+                            return null;
+                        }
+                        buffer.Write(chunk, 0, read);
+                    }
+                    body = buffer.ToArray();
+                }
+
+                if (body == null || body.Length == 0)
+                {
+                    error = "O host nao devolveu um certificado.";
+                    return null;
+                }
+
+                List<X509Certificate2> downloaded = ParseCertificates(body);
+                X509Certificate2 root = null;
+                foreach (X509Certificate2 candidate in downloaded)
+                {
+                    if (root == null && IsCertificateAuthority(candidate) &&
+                        string.Equals(candidate.Subject, candidate.Issuer, StringComparison.OrdinalIgnoreCase))
+                    {
+                        root = candidate;
+                    }
+                    else
+                    {
+                        candidate.Dispose();
+                    }
+                }
+                if (root == null)
+                {
+                    error = "O arquivo recebido nao e uma autoridade certificadora valida.";
+                    return null;
+                }
+                if (leaf == null)
+                {
+                    root.Dispose();
+                    error = "O servidor nao apresentou o certificado da conexao.";
+                    return null;
+                }
+                if (!ChainsTo(leaf, root, presented))
+                {
+                    root.Dispose();
+                    error = "O certificado recebido nao corresponde ao certificado usado pelo host.";
+                    return null;
+                }
+                return root;
+            }
+            catch (Exception ex)
+            {
+                error = ex.Message;
+                return null;
+            }
+            finally
+            {
+                if (leaf != null) leaf.Dispose();
+                foreach (X509Certificate2 certificate in presented)
+                {
+                    try { certificate.Dispose(); } catch { }
+                }
+            }
+        }
+
+        /// <summary>
+        /// Instala somente a CA publica do host no repositorio do usuario
+        /// atual, sem administrador e sem UAC. A tela que chama este metodo ja
+        /// mostrou o host e confirmou a operacao.
+        /// </summary>
+        public static bool InstallRoot(X509Certificate2 root, out string output)
+        {
+            output = string.Empty;
+            if (root == null) return false;
+            if (IsTrusted(root.Thumbprint))
+            {
+                output = "O certificado do host ja estava confiavel nesta conta do Windows.";
+                return true;
+            }
+
+            string temp = Path.Combine(Path.GetTempPath(), "grape-remote-ca-" + Guid.NewGuid().ToString("N") + ".crt");
+            try
+            {
+                File.WriteAllBytes(temp, root.RawData);
+                string certutil = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.System), "certutil.exe");
+                if (!File.Exists(certutil))
+                {
+                    output = "O componente de certificados do Windows (certutil.exe) nao foi encontrado.";
+                    return false;
+                }
+                RunResult run = HiddenRunner.Run(certutil, "-user -addstore Root \"" + temp + "\"", Path.GetTempPath(),
+                    TimeSpan.FromSeconds(30), null, "certutil-remote-ca", true);
+                output = run.Output;
+                for (int attempt = 0; attempt < 6; attempt++)
+                {
+                    if (IsTrusted(root.Thumbprint)) return true;
+                    if (attempt < 5) Thread.Sleep(400);
+                }
+                if (String.IsNullOrEmpty(output)) output = "O Windows nao confirmou a confianca no certificado do host.";
+                return false;
+            }
+            catch (Exception ex)
+            {
+                output = ex.Message;
+                return false;
+            }
+            finally
+            {
+                try { if (File.Exists(temp)) File.Delete(temp); } catch { }
+            }
+        }
+
+        public static bool IsCertificateAuthority(X509Certificate2 certificate)
+        {
+            if (certificate == null) return false;
+            try
+            {
+                if (certificate.NotBefore > DateTime.Now || certificate.NotAfter <= DateTime.Now) return false;
+                X509BasicConstraintsExtension constraints = null;
+                foreach (X509Extension extension in certificate.Extensions)
+                {
+                    constraints = extension as X509BasicConstraintsExtension;
+                    if (constraints != null) break;
+                }
+                return constraints != null && constraints.CertificateAuthority;
+            }
+            catch { return false; }
+        }
+
+        private static bool ChainsTo(X509Certificate2 leaf, X509Certificate2 root, List<X509Certificate2> presented)
+        {
+            X509Chain chain = null;
+            try
+            {
+                chain = new X509Chain();
+                chain.ChainPolicy.RevocationMode = X509RevocationMode.NoCheck;
+                chain.ChainPolicy.VerificationFlags = X509VerificationFlags.AllowUnknownCertificateAuthority;
+                chain.ChainPolicy.ExtraStore.Add(root);
+                foreach (X509Certificate2 certificate in presented)
+                {
+                    if (certificate == null) continue;
+                    if (string.Equals(Normalize(certificate.Thumbprint), Normalize(leaf.Thumbprint), StringComparison.OrdinalIgnoreCase)) continue;
+                    if (string.Equals(Normalize(certificate.Thumbprint), Normalize(root.Thumbprint), StringComparison.OrdinalIgnoreCase)) continue;
+                    chain.ChainPolicy.ExtraStore.Add(certificate);
+                }
+
+                chain.Build(leaf);
+                bool anchored = false;
+                foreach (X509ChainElement element in chain.ChainElements)
+                {
+                    if (string.Equals(Normalize(element.Certificate.Thumbprint), Normalize(root.Thumbprint), StringComparison.OrdinalIgnoreCase))
+                    {
+                        anchored = true;
+                        break;
+                    }
+                }
+                if (!anchored) return false;
+
+                foreach (X509ChainElement element in chain.ChainElements)
+                {
+                    foreach (X509ChainStatus status in element.ChainElementStatus)
+                    {
+                        if (status.Status == X509ChainStatusFlags.NoError) continue;
+                        if (status.Status == X509ChainStatusFlags.UntrustedRoot) continue;
+                        return false;
+                    }
+                }
+                return true;
+            }
+            catch { return false; }
+            finally
+            {
+                if (chain != null) chain.Dispose();
+            }
+        }
+
+        private static List<X509Certificate2> ParseCertificates(byte[] raw)
+        {
+            List<X509Certificate2> result = new List<X509Certificate2>();
+            if (raw == null || raw.Length == 0) return result;
+            string text = Encoding.ASCII.GetString(raw);
+            MatchCollection matches = Regex.Matches(text,
+                "-----BEGIN CERTIFICATE-----(.*?)-----END CERTIFICATE-----",
+                RegexOptions.Singleline);
+            if (matches.Count > 0)
+            {
+                foreach (Match match in matches)
+                {
+                    try
+                    {
+                        string base64 = Regex.Replace(match.Groups[1].Value, "\\s+", string.Empty);
+                        result.Add(new X509Certificate2(Convert.FromBase64String(base64)));
+                    }
+                    catch { }
+                }
+                return result;
+            }
+            try
+            {
+                if (raw.Length > 2 && raw[0] == 0x30) result.Add(new X509Certificate2(raw));
+            }
+            catch { }
+            return result;
         }
     }
 
@@ -545,9 +877,11 @@ namespace Grape.Launcher
 
         public string Describe()
         {
-            string where = Installer ?? "(instalador não encontrado)";
+            string where = String.IsNullOrEmpty(Installer) ? "Windows (usuário atual)" : Installer;
             string reason = TimedOut ? "tempo esgotado" : ("código de saída " + ExitCode);
-            return "Instalador: " + where + Environment.NewLine + "Resultado: " + reason;
+            string text = "Método: " + where + Environment.NewLine + "Resultado: " + reason;
+            if (!Success && !String.IsNullOrEmpty(Output)) text += Environment.NewLine + Output.Trim();
+            return text;
         }
     }
 
@@ -559,6 +893,7 @@ namespace Grape.Launcher
         private bool _stopRequested;
         private bool _stopCompleted;
         private bool _disposed;
+        private StartupFailure _lastFailure;
 
         public readonly LauncherOptions Options;
         public readonly string Root;
@@ -571,6 +906,7 @@ namespace Grape.Launcher
         public readonly string CaddyRootPath;
 
         public bool HttpsReady;
+        public StartupStatus LastStatus;
         public bool CertificateKnown;
         public bool CertificateInstalled;
         public string CertificateThumbprint;
@@ -616,62 +952,541 @@ namespace Grape.Launcher
                 Path.Combine(Root, "portable", "php", "php.exe"),
                 Path.Combine(Root, "portable", "caddy", "caddy.exe"),
                 Path.Combine(Root, "portable", "mariadb", "bin", "mysqld.exe"),
-                Path.Combine(Root, "vendor", "autoload.php")
+                Path.Combine(Root, "portable", "mariadb", "bin", "mariadb-install-db.exe"),
+                Path.Combine(Root, "portable", "mariadb", "bin", "mariadb-admin.exe"),
+                Path.Combine(Root, "vendor", "autoload.php"),
+                Path.Combine(Root, "database", "bootstrap.php"),
+                Path.Combine(Root, "database", "migrate.php"),
+                Path.Combine(Root, "database", "healthcheck.php"),
+                Path.Combine(Root, "deploy", "Caddyfile"),
+                Path.Combine(Root, "deploy", "ca", "make-guest-installer.bat"),
+                Path.Combine(Root, "deploy", "ca", "guest-installer-template.bat"),
+                Path.Combine(Root, "public", "index.php"),
+                Path.Combine(Root, "runtime", "webview2", "msedgewebview2.exe")
             };
             foreach (string path in required)
             {
                 if (!File.Exists(path)) return "Arquivo obrigatório não encontrado: " + path;
             }
             if (!Directory.Exists(Path.Combine(Root, "public"))) return "Pasta obrigatória não encontrada: public";
+            if (!Directory.Exists(Path.Combine(Root, "runtime", "webview2"))) return "Runtime do WebView2 não encontrado em runtime\\webview2.";
             return null;
         }
 
         public bool StartServices()
         {
+            StartupFailure failure = StartServices(null, CancellationToken.None);
+            LastError = failure == null ? null : failure.ToUserText(LogsDir);
+            return failure == null;
+        }
+
+        /// <summary>
+        /// Inicia os serviços e só retorna depois de verificar banco, PHP, WebSocket,
+        /// HTTPS e os arquivos de certificado. Cada etapa tem timeout independente.
+        /// </summary>
+        public StartupFailure StartServices(Action<StartupUpdate> progress, CancellationToken token)
+        {
             lock (_sync)
             {
-                if (_stopRequested) return false;
-                if (HttpsReady) return true;
+                if (_disposed) return Failure(StartupStage.Failed, "Grape", "O inicializador já foi encerrado.", -1, null);
+                ResetStopState();
             }
 
-            LastError = Validate();
-            if (LastError != null)
+            _lastFailure = null;
+            LastError = null;
+            LastStatus = null;
+            Report(progress, StartupStage.PreparingDependencies, "Conferindo os arquivos instalados", "Grape");
+
+            string validation = Validate();
+            if (!String.IsNullOrEmpty(validation))
             {
-                Log.Write("Validation failed: " + LastError);
-                return false;
+                StartupFailure failure = Failure(StartupStage.PreparingDependencies, "Instalação", validation, -1, null);
+                LastError = failure.ToUserText(LogsDir);
+                Log.Write("Validation failed: " + validation);
+                return failure;
             }
+
+            if (OwnedServiceRunning())
+            {
+                Log.Write("Owned Grape services were still running; stopping them before a clean start.");
+                StopServices();
+                ResetStopState();
+            }
+            PrepareCertificateCache();
 
             LaunchUtc = DateTime.UtcNow;
+            string statusPath = Path.Combine(LogsDir, "startup-status.txt");
+            try { if (File.Exists(statusPath)) File.Delete(statusPath); } catch { }
+            Directory.CreateDirectory(LogsDir);
+
             try
             {
-                Directory.CreateDirectory(LogsDir);
                 _job = new JobObject();
                 _job.Assign(StartHostProcess());
             }
             catch (Exception ex)
             {
                 Log.Exception("Could not start the host batch", ex);
-                LastError = "Não foi possível iniciar bin\\start-host.bat: " + ex.Message;
+                StartupFailure failure = Failure(StartupStage.StartingServices, "Serviços", "Não foi possível iniciar o inicializador de serviços: " + ex.Message, -1, null);
+                LastError = failure.ToUserText(LogsDir);
                 StopServices();
-                return false;
+                return failure;
             }
 
-            Log.Write("Waiting for https://localhost:8443 ...");
-            if (!WaitForHttps(TimeSpan.FromSeconds(180)))
+            Log.Write("Waiting for startup status at " + statusPath);
+            StartupStage current = StartupStage.PreparingDependencies;
+            DateTime stageChanged = DateTime.UtcNow;
+            bool hasStatus = false;
+            bool readySignal = false;
+            Stopwatch watch = Stopwatch.StartNew();
+            StartupStatus lastStatus = null;
+
+            while (true)
             {
-                LastError = "O serviço HTTPS local não ficou pronto. " + DiagnosticsTail();
-                Log.Write(LastError);
+                if (token.IsCancellationRequested)
+                {
+                    StopServices();
+                    return Failure(current, "Grape", "A inicialização foi cancelada.", -1, lastStatus);
+                }
+
+                StartupStatus status = StartupStatusReader.Read(statusPath);
+                lastStatus = status;
+                LastStatus = status;
+
+                if (String.Equals(status.Status, "FAILED", StringComparison.OrdinalIgnoreCase))
+                {
+                    StartupStage failedStage = StartupText.Parse(status.Stage);
+                    if (failedStage == StartupStage.NotInitialized) failedStage = current;
+                    StartupFailure failure = Failure(failedStage,
+                        String.IsNullOrEmpty(status.Component) ? "Serviços" : status.Component,
+                        String.IsNullOrEmpty(status.Detail) ? "O inicializador informou falha nesta etapa. Consulte o log indicado abaixo." : status.Detail,
+                        status.Code, status);
+                    LastError = failure.ToUserText(LogsDir);
+                    Log.Write("Startup failed at " + status.Stage + ": " + status.Detail);
+                    StopServices();
+                    return failure;
+                }
+
+                if (String.Equals(status.Status, "READY", StringComparison.OrdinalIgnoreCase))
+                {
+                    readySignal = true;
+                    break;
+                }
+
+                StartupStage parsed = StartupText.Parse(status.Stage);
+                if (parsed != StartupStage.NotInitialized)
+                {
+                    hasStatus = true;
+                    if (parsed != current)
+                    {
+                        current = parsed;
+                        stageChanged = DateTime.UtcNow;
+                        Report(progress, current, String.IsNullOrEmpty(status.Detail) ? StartupText.StageLabel(current) : status.Detail,
+                            String.IsNullOrEmpty(status.Component) ? "Grape" : status.Component);
+                    }
+                }
+
+                if (_host != null && _host.HasExited)
+                {
+                    int exitCode = -1;
+                    try { exitCode = _host.ExitCode; } catch { }
+                    StartupStage failedStage = String.IsNullOrEmpty(status.Stage) ? current : StartupText.Parse(status.Stage);
+                    if (failedStage == StartupStage.NotInitialized) failedStage = current;
+                    string detail = String.IsNullOrEmpty(status.Detail)
+                        ? "O inicializador de serviços terminou antes de concluir a inicialização."
+                        : status.Detail;
+                    StartupFailure failure = Failure(failedStage, String.IsNullOrEmpty(status.Component) ? "Serviços" : status.Component,
+                        detail + " Código de saída: " + exitCode + ".", exitCode, status);
+                    LastError = failure.ToUserText(LogsDir);
+                    Log.Write("start-host exited before READY. code=" + exitCode + "; status=" + status.Stage + " " + status.Status);
+                    StopServices();
+                    return failure;
+                }
+
+                if (!hasStatus && watch.Elapsed > TimeSpan.FromSeconds(20))
+                {
+                    StartupFailure failure = Failure(StartupStage.StartingServices, "Serviços",
+                        "O inicializador não registrou nenhuma etapa em 20 segundos. Consulte logs\\start-host.log e logs\\launcher.log.", -1, status);
+                    LastError = failure.ToUserText(LogsDir);
+                    StopServices();
+                    return failure;
+                }
+
+                int timeoutSeconds = StageTimeout(current);
+                if (watch.Elapsed > TimeSpan.Zero && (DateTime.UtcNow - stageChanged).TotalSeconds > timeoutSeconds)
+                {
+                    StartupFailure failure = Failure(current, String.IsNullOrEmpty(status.Component) ? "Serviços" : status.Component,
+                        "A etapa excedeu o tempo limite de " + timeoutSeconds + " segundos. O Grape encerrou os processos desta instalação; veja os logs para o último detalhe.",
+                        -1, status);
+                    LastError = failure.ToUserText(LogsDir);
+                    Log.Write("Startup stage timeout: " + current + " after " + timeoutSeconds + "s");
+                    StopServices();
+                    return failure;
+                }
+
+                Thread.Sleep(250);
+            }
+
+            if (!readySignal)
+            {
+                StartupFailure failure = Failure(current, "Serviços", "O inicializador não sinalizou que os serviços estão prontos.", -1, lastStatus);
+                LastError = failure.ToUserText(LogsDir);
                 StopServices();
-                return false;
+                return failure;
+            }
+
+            StartupFailure verifyFailure = VerifyServices(progress, token);
+            if (verifyFailure != null)
+            {
+                LastError = verifyFailure.ToUserText(LogsDir);
+                StopServices();
+                return verifyFailure;
             }
 
             HttpsReady = true;
-            Log.Write("HTTPS is ready.");
-            EnsureGuestInstaller();
             DetectCertificate();
             FirstRun = !StateStore.Load().FirstRunCompleted;
-            Log.Write("Certificate installed: " + CertificateInstalled + "; thumbprint: " + (CertificateThumbprint ?? "(unknown)") + "; first run: " + FirstRun);
-            return true;
+            if (!CertificateKnown)
+            {
+                StartupFailure failure = Failure(StartupStage.PreparingCertificates, "Certificado",
+                    "O HTTPS respondeu, mas a autoridade certificadora local não pôde ser lida.", -1, lastStatus);
+                LastError = failure.ToUserText(LogsDir);
+                StopServices();
+                return failure;
+            }
+
+            Log.Write("Services ready and verified. Certificate=" + (CertificateThumbprint ?? "(unknown)") + "; trusted=" + CertificateInstalled + "; firstRun=" + FirstRun);
+            Report(progress, StartupStage.VerifyingServices, "Serviços locais verificados", "Grape");
+            return null;
+        }
+
+        private bool OwnedServiceRunning()
+        {
+            if (_host != null)
+            {
+                try { if (!_host.HasExited) return true; } catch { }
+            }
+            string prefix = Root.TrimEnd('\\') + "\\";
+            string[] names = new string[] { "php", "caddy", "mysqld" };
+            foreach (string name in names)
+            {
+                Process[] processes = null;
+                try { processes = Process.GetProcessesByName(name); }
+                catch { }
+                if (processes == null) continue;
+                foreach (Process process in processes)
+                {
+                    try
+                    {
+                        string path = process.MainModule == null ? null : process.MainModule.FileName;
+                        if (!String.IsNullOrEmpty(path) && path.StartsWith(prefix, StringComparison.OrdinalIgnoreCase)) return true;
+                    }
+                    catch { }
+                    finally { try { process.Dispose(); } catch { } }
+                }
+            }
+            return false;
+        }
+
+        private void PrepareCertificateCache()
+        {
+            try
+            {
+                string cacheDir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData),
+                    "Caddy", "certificates", "local");
+                if (!Directory.Exists(cacheDir)) return;
+
+                string caPath = ResolveCaPath();
+                bool remove = caPath == null;
+                string reason = caPath == null ? "a CA local ainda não existe" : null;
+                if (!remove)
+                {
+                    foreach (string file in Directory.GetFiles(cacheDir, "*.crt", SearchOption.AllDirectories))
+                    {
+                        try
+                        {
+                            byte[] der = CertTool.ReadDer(file);
+                            if (der == null) { remove = true; reason = "certificado local ilegível"; break; }
+                            using (X509Certificate2 leaf = new X509Certificate2(der))
+                            {
+                                string error;
+                                if (leaf.SubjectName.Name == leaf.IssuerName.Name)
+                                {
+                                    remove = true;
+                                    reason = "o cache contém um certificado autoassinado no lugar do certificado do servidor";
+                                    break;
+                                }
+                                bool isCa = false;
+                                foreach (X509Extension extension in leaf.Extensions)
+                                {
+                                    X509BasicConstraintsExtension basic = extension as X509BasicConstraintsExtension;
+                                    if (basic != null && basic.CertificateAuthority) { isCa = true; break; }
+                                }
+                                if (isCa)
+                                {
+                                    remove = true;
+                                    reason = "o cache contém uma autoridade certificadora no lugar do certificado do servidor";
+                                    break;
+                                }
+                                if (!CertTool.HasValidChain(leaf, caPath, out error))
+                                {
+                                    remove = true;
+                                    reason = error;
+                                    break;
+                                }
+                            }
+                        }
+                        catch (Exception ex)
+                        {
+                            remove = true;
+                            reason = "falha ao ler " + file + ": " + ex.Message;
+                            break;
+                        }
+                    }
+                }
+
+                if (remove)
+                {
+                    Log.Write("Removing stale Caddy local certificate cache: " + reason);
+                    try { Directory.Delete(cacheDir, true); }
+                    catch (Exception ex) { Log.Exception("Could not remove stale Caddy certificate cache", ex); }
+                }
+            }
+            catch (Exception ex)
+            {
+                Log.Exception("Could not prepare Caddy certificate cache", ex);
+            }
+        }
+
+        private void ResetStopState()
+        {
+            lock (_sync)
+            {
+                while (_stopRequested && !_stopCompleted) System.Threading.Monitor.Wait(_sync);
+                _stopRequested = false;
+                _stopCompleted = false;
+            }
+            HttpsReady = false;
+        }
+
+        private void Report(Action<StartupUpdate> progress, StartupStage stage, string detail, string component)
+        {
+            Log.Write("Startup stage: " + stage + " / " + detail);
+            if (progress == null) return;
+            try { progress(new StartupUpdate(stage, detail, component)); }
+            catch (Exception ex) { Log.Exception("Startup progress callback failed", ex); }
+        }
+
+        private StartupFailure Failure(StartupStage stage, string component, string detail, int exitCode, StartupStatus status)
+        {
+            StartupFailure failure = new StartupFailure();
+            failure.Stage = stage;
+            failure.Component = component;
+            failure.Detail = detail;
+            failure.ExitCode = exitCode;
+            failure.StatusDetail = status == null ? null : status.Detail;
+            _lastFailure = failure;
+            Log.Write("Startup failure: stage=" + stage + "; component=" + component + "; detail=" + detail);
+            return failure;
+        }
+
+        private static int StageTimeout(StartupStage stage)
+        {
+            switch (stage)
+            {
+                case StartupStage.PreparingDependencies: return HealthProbe.ReadTimeoutSeconds("GRAPE_TIMEOUT_PREPARE_SECONDS", 90);
+                case StartupStage.InitializingDatabase: return HealthProbe.ReadTimeoutSeconds("GRAPE_TIMEOUT_DATABASE_SECONDS", 300);
+                case StartupStage.StartingServices: return HealthProbe.ReadTimeoutSeconds("GRAPE_TIMEOUT_SERVICES_SECONDS", 120);
+                case StartupStage.PreparingCertificates: return HealthProbe.ReadTimeoutSeconds("GRAPE_TIMEOUT_CERTIFICATES_SECONDS", 150);
+                case StartupStage.VerifyingServices: return HealthProbe.ReadTimeoutSeconds("GRAPE_TIMEOUT_VERIFY_SECONDS", 60);
+                default: return 60;
+            }
+        }
+
+        private StartupFailure VerifyServices(Action<StartupUpdate> progress, CancellationToken token)
+        {
+            if (token.IsCancellationRequested) return Failure(StartupStage.VerifyingServices, "Grape", "A verificação foi cancelada.", -1, null);
+
+            Report(progress, StartupStage.PreparingCertificates, "Preparando o certificado para convidados", "Certificado");
+            string certError;
+            if (!EnsureGuestInstaller(out certError))
+            {
+                return Failure(StartupStage.PreparingCertificates, "Certificado", certError, -1, LastStatus);
+            }
+
+            string caError;
+            if (!ValidateHttpsCertificate(out caError))
+            {
+                return Failure(StartupStage.PreparingCertificates, "Certificado", caError, -1, LastStatus);
+            }
+
+            Report(progress, StartupStage.VerifyingServices, "Verificando banco, servidor web, WebSocket e HTTPS", "Grape");
+            if (!HealthProbe.Tcp("127.0.0.1", 33070, 3000))
+                return Failure(StartupStage.VerifyingServices, "MariaDB", "A porta local do banco de dados não está aceitando conexões.", -1, LastStatus);
+
+            Report(progress, StartupStage.VerifyingServices, "Verificando a leitura do banco de dados", "MariaDB");
+            string php = Path.Combine(Root, "portable", "php", "php.exe");
+            string health = Path.Combine(Root, "database", "healthcheck.php");
+            RunResult dbHealth = HiddenRunner.Run(php, "\"" + health + "\"", Root, TimeSpan.FromSeconds(20), null, "database-health", true);
+            if (dbHealth.TimedOut || dbHealth.ExitCode != 0)
+            {
+                return Failure(StartupStage.VerifyingServices, "MariaDB",
+                    "O banco de dados não passou na verificação de leitura." + (String.IsNullOrEmpty(dbHealth.Output) ? "" : " " + dbHealth.Output.Trim()),
+                    dbHealth.ExitCode, LastStatus);
+            }
+
+            if (token.IsCancellationRequested) return Failure(StartupStage.VerifyingServices, "Grape", "A verificação foi cancelada.", -1, null);
+            Report(progress, StartupStage.VerifyingServices, "Verificando o servidor web local", "PHP");
+            string httpError;
+            int httpStatus = HealthProbe.HttpStatus("http://127.0.0.1:8181/", 5000, out httpError);
+            if (httpStatus < 200 || httpStatus >= 400)
+            {
+                return Failure(StartupStage.VerifyingServices, "PHP",
+                    "O servidor web local não respondeu com sucesso." + (String.IsNullOrEmpty(httpError) ? "" : " " + httpError),
+                    httpStatus, LastStatus);
+            }
+
+            Report(progress, StartupStage.VerifyingServices, "Verificando o acesso seguro HTTPS", "Caddy");
+            string httpsError;
+            int httpsStatus = HealthProbe.HttpStatus(AppInfo.LocalUrl, 7000, out httpsError);
+            if (httpsStatus < 200 || httpsStatus >= 400)
+            {
+                return Failure(StartupStage.VerifyingServices, "Caddy",
+                    "O endereço HTTPS local não respondeu com sucesso." + (String.IsNullOrEmpty(httpsError) ? "" : " " + httpsError),
+                    httpsStatus, LastStatus);
+            }
+
+            Report(progress, StartupStage.VerifyingServices, "Verificando o canal WebSocket", "WebSocket");
+            string wsError;
+            if (!HealthProbe.WebSocketHandshake("localhost", 8443, 7000, out wsError))
+            {
+                return Failure(StartupStage.VerifyingServices, "WebSocket",
+                    "O WebSocket não completou o handshake através do HTTPS." + (String.IsNullOrEmpty(wsError) ? "" : " " + wsError),
+                    -1, LastStatus);
+            }
+
+            return null;
+        }
+
+        private bool ValidateHttpsCertificate(out string error)
+        {
+            error = null;
+            try
+            {
+                string caPath = ResolveCaPath();
+                CertificateInfo ca = caPath == null ? null : CertTool.Load(caPath);
+                if (ca == null) { error = "A autoridade certificadora local não foi encontrada."; return false; }
+                if (ca.NotAfter <= DateTime.Now) { error = "A autoridade certificadora local está expirada."; return false; }
+                if (ca.NotBefore > DateTime.Now) { error = "A autoridade certificadora local ainda não é válida."; return false; }
+
+                X509Certificate2 leaf = null;
+                HttpWebRequest request = (HttpWebRequest)WebRequest.Create(AppInfo.LocalUrl);
+                request.Method = "GET";
+                request.Timeout = 7000;
+                request.ReadWriteTimeout = 7000;
+                request.AllowAutoRedirect = false;
+                request.Proxy = null;
+                request.KeepAlive = false;
+                request.UserAgent = "GrapeLauncher/" + AppInfo.Version;
+                request.ServerCertificateValidationCallback = delegate(object sender, System.Security.Cryptography.X509Certificates.X509Certificate certificate,
+                    System.Security.Cryptography.X509Certificates.X509Chain chain, SslPolicyErrors errors)
+                {
+                    try { leaf = new X509Certificate2(certificate); } catch { }
+                    return true;
+                };
+                using (HttpWebResponse response = (HttpWebResponse)request.GetResponse())
+                {
+                    if ((int)response.StatusCode < 200 || (int)response.StatusCode >= 400) { error = "O HTTPS local não respondeu com sucesso."; return false; }
+                }
+                if (leaf == null) { error = "O certificado HTTPS local não pôde ser inspecionado."; return false; }
+                try
+                {
+                    if (leaf.NotBefore > DateTime.Now) { error = "O certificado HTTPS local ainda não é válido. Verifique a data e a hora do Windows."; return false; }
+                    if (leaf.NotAfter <= DateTime.Now) { error = "O certificado HTTPS local está expirado."; return false; }
+
+                    string chainError;
+                    if (!CertTool.HasValidChain(leaf, caPath, out chainError)) { error = chainError; return false; }
+                    return true;
+                }
+                finally { leaf.Dispose(); }
+            }
+            catch (Exception ex)
+            {
+                error = "Não foi possível validar o certificado HTTPS local: " + ex.Message;
+                return false;
+            }
+        }
+
+        private bool EnsureGuestInstaller(out string error)
+        {
+            error = null;
+            if (!WaitForFile(CaddyRootPath, TimeSpan.FromSeconds(15)))
+            {
+                error = "O Caddy não gerou a autoridade certificadora local em " + CaddyRootPath + ".";
+                return false;
+            }
+            try
+            {
+                Directory.CreateDirectory(Path.GetDirectoryName(DistInstallerPath));
+                File.Copy(CaddyRootPath, Path.Combine(Path.GetDirectoryName(DistInstallerPath), "caddy-root.crt"), true);
+            }
+            catch (Exception ex) { Log.Exception("Could not copy Caddy root certificate", ex); }
+
+            if (CertTool.InstallerMatchesCa(DistInstallerPath, CaddyRootPath)) return true;
+
+            string directError;
+            if (TryGenerateGuestInstaller(out directError)) return true;
+            Log.Write("Direct guest installer generation failed: " + directError);
+
+            if (File.Exists(MakeGuestInstallerPath))
+            {
+                Dictionary<string, string> env = new Dictionary<string, string>();
+                env["GRAPE_HEADLESS"] = "1";
+                RunResult run = HiddenRunner.Run(MakeGuestInstallerPath, String.Empty, Root,
+                    TimeSpan.FromSeconds(45), env, "make-guest-installer", true);
+                if (!run.TimedOut && CertTool.InstallerMatchesCa(DistInstallerPath, CaddyRootPath)) return true;
+                Log.Write("make-guest-installer fallback exit=" + run.ExitCode + " timedOut=" + run.TimedOut);
+            }
+            error = "Não foi possível gerar deploy\\ca\\dist\\install-ca.bat para convidados. " + directError;
+            return false;
+        }
+
+        private bool TryGenerateGuestInstaller(out string error)
+        {
+            error = null;
+            try
+            {
+                string templatePath = Path.Combine(Root, "deploy", "ca", "guest-installer-template.bat");
+                if (!File.Exists(templatePath)) { error = "O modelo do instalador de convidados não existe."; return false; }
+                byte[] der = CertTool.ReadDer(CaddyRootPath);
+                if (der == null || der.Length < 100) { error = "O certificado da CA local não pôde ser lido."; return false; }
+                string template = File.ReadAllText(templatePath);
+                if (template.IndexOf("@CERT_BASE64@", StringComparison.Ordinal) < 0)
+                {
+                    error = "O modelo do instalador não contém o marcador do certificado.";
+                    return false;
+                }
+                string script = template.Replace("@CERT_BASE64@", Convert.ToBase64String(der));
+                Directory.CreateDirectory(Path.GetDirectoryName(DistInstallerPath));
+                string temp = DistInstallerPath + ".tmp";
+                File.WriteAllText(temp, script, new UTF8Encoding(false));
+                if (!CertTool.InstallerMatchesCa(temp, CaddyRootPath))
+                {
+                    try { File.Delete(temp); } catch { }
+                    error = "O instalador de convidados gerado não corresponde à CA atual.";
+                    return false;
+                }
+                if (File.Exists(DistInstallerPath)) File.Delete(DistInstallerPath);
+                File.Move(temp, DistInstallerPath);
+                Log.Write("Guest installer generated directly from " + CaddyRootPath);
+                return true;
+            }
+            catch (Exception ex)
+            {
+                error = "Falha ao gerar o instalador de convidados: " + ex.Message;
+                Log.Exception("Could not generate guest installer", ex);
+                return false;
+            }
         }
 
         private Process StartHostProcess()
@@ -768,10 +1583,9 @@ namespace Grape.Launcher
 
         public string ResolveCaPath()
         {
-            if (File.Exists(CaddyRootPath)) return CaddyRootPath;
-            string dist = Path.Combine(Root, "deploy", "ca", "dist", "caddy-root.crt");
-            if (File.Exists(dist)) return dist;
-            return null;
+            // A CA que assina o HTTPS ao vivo é sempre a do Caddy deste usuário.
+            // Não usamos uma cópia antiga em deploy\ca como se fosse a CA atual.
+            return File.Exists(CaddyRootPath) ? CaddyRootPath : null;
         }
 
         public string SelectInstaller()
@@ -798,43 +1612,108 @@ namespace Grape.Launcher
             return selected ?? DistInstallerPath;
         }
 
+        /// <summary>
+        /// Instala a CA do Caddy somente no repositório do usuário atual, sem
+        /// administrador, UAC, scripts externos ou caminhos de instalador. A tela
+        /// que chama este método já explicou e confirmou a operação.
+        /// </summary>
         public CaInstallResult InstallCertificate()
         {
             CaInstallResult result = new CaInstallResult();
+            result.Installer = "Windows (usuário atual)";
             string caPath = ResolveCaPath();
-            string installer = SelectInstaller();
-            result.Installer = installer;
-            if (installer == null)
+            if (caPath == null)
             {
                 result.ExitCode = -1;
-                result.Output = "Nenhum instalador da CA foi encontrado.";
+                result.Output = "A autoridade certificadora local do Grape não foi encontrada.";
                 Log.Write(result.Output);
                 return result;
             }
 
-            Dictionary<string, string> env = new Dictionary<string, string>();
-            env["GRAPE_HEADLESS"] = "1";
-            Log.Write("Running CA installer: " + installer + " /silent");
-            RunResult run = HiddenRunner.Run(installer, "/silent", Root, TimeSpan.FromSeconds(120), env, "install-ca", true);
-            result.ExitCode = run.ExitCode;
-            result.TimedOut = run.TimedOut;
-            result.Output = run.Output;
-
-            Thread.Sleep(700);
-            if (caPath != null)
+            CertificateInfo info = CertTool.Load(caPath);
+            if (info == null)
             {
-                CertificateInfo info = CertTool.Load(caPath);
-                if (info != null)
+                result.ExitCode = -1;
+                result.Output = "A autoridade certificadora local não pôde ser lida.";
+                Log.Write(result.Output);
+                return result;
+            }
+
+            CertificateThumbprint = info.Thumbprint;
+            CertificateSubject = info.Subject;
+            CertificateNotAfter = info.NotAfter;
+            CertificateKnown = true;
+
+            if (info.NotAfter <= DateTime.Now)
+            {
+                result.ExitCode = -1;
+                result.Output = "A autoridade certificadora local está expirada. Feche o Grape, remova a pasta %APPDATA%\\Caddy\\pki e abra novamente.";
+                Log.Write(result.Output);
+                return result;
+            }
+            if (info.NotBefore > DateTime.Now)
+            {
+                result.ExitCode = -1;
+                result.Output = "A autoridade certificadora local ainda não é válida. Verifique a data e a hora do Windows.";
+                Log.Write(result.Output);
+                return result;
+            }
+
+            if (CertTool.IsTrusted(info.Thumbprint))
+            {
+                CertificateInstalled = true;
+                result.Success = true;
+                result.ExitCode = 0;
+                result.Output = "O certificado já estava confiável nesta conta do Windows.";
+                Log.Write("CA already trusted for current user: " + info.Thumbprint);
+                return result;
+            }
+
+            try
+            {
+                string certutil = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.System), "certutil.exe");
+                if (!File.Exists(certutil))
                 {
-                    CertificateThumbprint = info.Thumbprint;
-                    CertificateSubject = info.Subject;
-                    CertificateNotAfter = info.NotAfter;
-                    CertificateKnown = true;
+                    result.ExitCode = -1;
+                    result.Output = "O componente de certificados do Windows (certutil.exe) não foi encontrado.";
+                    Log.Write(result.Output);
+                    return result;
+                }
+
+                string arguments = "-user -addstore Root \"" + caPath + "\"";
+                RunResult run = HiddenRunner.Run(certutil, arguments, Root, TimeSpan.FromSeconds(30), null, "certutil-ca", true);
+                result.ExitCode = run.ExitCode;
+                result.TimedOut = run.TimedOut;
+                result.Output = run.Output;
+
+                for (int attempt = 0; attempt < 6 && !CertificateInstalled; attempt++)
+                {
+                    if (attempt > 0) Thread.Sleep(400);
                     CertificateInstalled = CertTool.IsTrusted(info.Thumbprint);
                 }
+                result.Success = !run.TimedOut && run.ExitCode == 0 && CertificateInstalled;
+                if (result.Success)
+                {
+                    result.Output = "Certificado adicionado à loja de Autoridades de Certificação Raiz Confiáveis do usuário atual.";
+                }
+                else if (!CertificateInstalled)
+                {
+                    result.Output = (String.IsNullOrEmpty(run.Output) ? String.Empty : run.Output.Trim() + Environment.NewLine + Environment.NewLine) +
+                        "O Windows não confirmou a confiança no certificado. Verifique as políticas de certificado da conta.";
+                }
+                Log.Write("CA trust via certutil: exit=" + run.ExitCode + " timedOut=" + run.TimedOut + " trusted=" + CertificateInstalled + "; thumbprint=" + info.Thumbprint);
             }
+            catch (Exception ex)
+            {
+                result.ExitCode = 1;
+                result.Output = "Não foi possível gravar o certificado na loja do usuário atual: " + ex.Message;
+                Log.Exception("Could not trust Caddy CA in CurrentUser store", ex);
+            }
+
+            CertificateInstalled = CertTool.IsTrusted(info.Thumbprint);
             result.Success = CertificateInstalled;
-            Log.Write("CA installer finished: exit=" + run.ExitCode + " timedOut=" + run.TimedOut + " trusted=" + CertificateInstalled);
+            if (!result.Success && String.IsNullOrEmpty(result.Output))
+                result.Output = "O Windows não confirmou a confiança no certificado.";
             return result;
         }
 
@@ -866,55 +1745,52 @@ namespace Grape.Launcher
             lock (_sync)
             {
                 if (_stopCompleted) return;
-                if (_stopRequested) return;
-                _stopRequested = true;
-                _stopCompleted = true;
-            }
-            Log.Write("Stopping Grape services ...");
-            ShutdownMariaDb();
-
-            if (File.Exists(StopHostPath))
-            {
-                Dictionary<string, string> env = new Dictionary<string, string>();
-                env["GRAPE_HEADLESS"] = "1";
-                RunResult stop = HiddenRunner.Run(StopHostPath, string.Empty, Root,
-                    TimeSpan.FromSeconds(30), env, "stop-host", true);
-                Log.Write("stop-host exit=" + stop.ExitCode + " timedOut=" + stop.TimedOut);
-            }
-
-            if (_host != null)
-            {
-                try
+                if (_stopRequested)
                 {
-                    if (!_host.HasExited) _host.Kill();
+                    while (!_stopCompleted) System.Threading.Monitor.Wait(_sync);
+                    return;
                 }
-                catch { }
-                try { _host.Dispose(); } catch { }
-                _host = null;
+                _stopRequested = true;
             }
 
-            if (_job != null)
-            {
-                try { _job.Dispose(); } catch { }
-                _job = null;
-            }
-            HttpsReady = false;
-            Log.Write("Grape services stopped.");
-        }
-
-        private void ShutdownMariaDb()
-        {
-            string admin = Path.Combine(Root, "portable", "mariadb", "bin", "mariadb-admin.exe");
-            if (!File.Exists(admin)) return;
             try
             {
-                string args = "--protocol=tcp --host=127.0.0.1 --port=33070 --user=root --connect-timeout=3 shutdown";
-                RunResult result = HiddenRunner.Run(admin, args, Root, TimeSpan.FromSeconds(8), null, "mariadb-admin", true);
-                Log.Write("mariadb-admin shutdown exit=" + result.ExitCode + " timedOut=" + result.TimedOut);
+                Log.Write("Stopping Grape services ...");
+                if (File.Exists(StopHostPath))
+                {
+                    Dictionary<string, string> env = new Dictionary<string, string>();
+                    env["GRAPE_HEADLESS"] = "1";
+                    RunResult stop = HiddenRunner.Run(StopHostPath, string.Empty, Root,
+                        TimeSpan.FromSeconds(30), env, "stop-host", true);
+                    Log.Write("stop-host exit=" + stop.ExitCode + " timedOut=" + stop.TimedOut);
+                }
+
+                if (_host != null)
+                {
+                    try
+                    {
+                        if (!_host.HasExited) _host.Kill();
+                    }
+                    catch { }
+                    try { _host.Dispose(); } catch { }
+                    _host = null;
+                }
+
+                if (_job != null)
+                {
+                    try { _job.Dispose(); } catch { }
+                    _job = null;
+                }
+                HttpsReady = false;
             }
-            catch (Exception ex)
+            finally
             {
-                Log.Exception("Could not shut down MariaDB gracefully", ex);
+                lock (_sync)
+                {
+                    _stopCompleted = true;
+                    System.Threading.Monitor.PulseAll(_sync);
+                }
+                Log.Write("Grape services stopped.");
             }
         }
 

@@ -12,25 +12,36 @@ ajustes (portabilidade, certificado HTTPS, reconexão e banco).
 
 ## 1. Início rápido (host)
 
+O caminho normal é dar duplo clique em **`Grape.exe`**. Ele é autoextraível e
+não precisa de terminal, PHP, MariaDB, Caddy, Composer, WebView2 Evergreen nem
+instalador separado.
+
+Na primeira execução o Grape:
+
+1. extrai o pacote para `%LOCALAPPDATA%\Grape\app`, com barra de progresso;
+2. valida os arquivos obrigatórios e prepara as pastas graváveis;
+3. inicializa o MariaDB portátil e aplica as migrações;
+4. sobe MariaDB (33070), PHP (8181), WebSocket (8182) e Caddy (8443);
+5. prepara e valida o certificado HTTPS local;
+6. pergunta uma vez se pode confiar na CA local e instala na conta atual;
+7. verifica banco, HTTP, HTTPS, WebSocket e certificado;
+8. abre a janela do Grape automaticamente.
+
+A tela mostra a etapa atual (1 de 7 a 7 de 7). Se uma etapa falhar, o Grape
+mostra a etapa, o componente, o motivo e o caminho dos logs, e permite tentar
+novamente sem repetir a extração inteira.
+
+Para desenvolvimento manual, ainda é possível usar:
+
 ```bat
-cd C:\xampp\htdocs\grape-new
 bin\start-host.bat
 ```
 
-O script, sozinho:
+O modo manual confia na CA com `install-ca.bat /silent` e gera o instalador de
+convidados. O fluxo do `Grape.exe` não usa esse instalador e faz a confiança
+diretamente pelo launcher.
 
-1. usa o PHP/MariaDB/Caddy/Composer de `portable\` (nada instalado no Windows);
-2. inicializa o banco na primeira execução e aplica migrações;
-3. sobe MariaDB (33070), HTTP PHP (8181), WebSocket (8182) e Caddy (8443);
-4. confia na CA do Caddy neste PC (sem administrador);
-5. gera `deploy\ca\dist\install-ca.bat` para os convidados;
-6. mostra o link da sala e o IP do Radmin.
-
-Depois abra no host:
-
-```
-https://localhost:8443
-```
+Depois, no host, a janela já abre em `https://localhost:8443`.
 
 ---
 
@@ -100,30 +111,39 @@ portable\mariadb\bin\mariadb.exe -h 127.0.0.1 -u grape -p grape_calls
 REM Reaplicar migrações (o start-host já faz)
 portable\php\php.exe database\migrate.php
 
-REM Certificado
+REM Certificado (modo manual de desenvolvimento)
 deploy\ca\install-ca.bat          REM host: confia e gera o instalador
 deploy\ca\install-ca.bat /silent  REM sem mensagens (usado pelo start-host)
 deploy\ca\remove-ca.bat           REM desfaz a confiança
 deploy/ca/test-https.bat <IP>       REM diagnostico: este PC confia no certificado?
+
+REM Parar os serviços desta instalação (não mata processos de outros programas)
+bin\stop-host.bat
 ```
 
-Para parar: feche as janelas `Grape MariaDB (33070)`, `Grape HTTP (8181)`,
-`Grape WebSocket (8182)` e `Grape HTTPS (Caddy)` — ou:
-
-```bat
-taskkill /F /IM php.exe & taskkill /F /IM caddy.exe & taskkill /F /IM mysqld.exe
-```
+No fluxo normal, basta fechar a janela do Grape: o launcher executa o
+encerramento gracioso do MariaDB, PHP, WebSocket e Caddy, com limite de tempo.
+Não use `taskkill /IM php.exe` ou equivalentes: isso encerraria processos de
+outros programas que também usam PHP/Caddy/MariaDB.
 
 ---
 
 ## 6. Checklist da primeira execução
 
-- [ ] `bin\start-host.bat` rodou sem erro (nenhum "ERROR:" no console).
+- [ ] `Grape.exe` abriu e mostrou a extração com progresso.
+- [ ] A pergunta do certificado apareceu (ou a CA já estava confiável).
+- [ ] Clicar em **Instalar certificado** não pediu administrador nem abriu UAC.
+- [ ] A janela do Grape abriu sozinha em `https://localhost:8443`.
 - [ ] Portas 33070/8181/8182/8443 escutando.
 - [ ] `https://localhost:8443` abre **sem** aviso de certificado.
 - [ ] `deploy\ca\dist\install-ca.bat` existe (envie aos convidados).
 - [ ] Convidado rodou o `.bat` e fechou/reabriu o navegador.
 - [ ] Sala criada, convidado entrou e o cronômetro anda (sem "Reconectando").
+- [ ] Fechar a janela encerra os processos desta instalação.
+
+Se uma etapa falhar, veja a mensagem na janela e `logs\launcher.log` /
+`logs\start-host.log`. Use **Tentar novamente**; a extração já concluída é
+reaproveitada.
 
 ---
 
@@ -207,7 +227,7 @@ Observações:
 **Backup do banco** (tudo fica em uma pasta):
 
 ```bat
-taskkill /F /IM mysqld.exe
+bin\stop-host.bat
 xcopy /E /I portable\mariadb\data D:\backup\grape-data
 ```
 

@@ -533,7 +533,7 @@ class SignalingServer implements MessageComponentInterface
             return null;
         }
         if (empty($info['is_host'])) {
-            $this->sendError($conn, 'NOT_HOST', 'Só o anfitrião pode fazer isso');
+            $this->sendError($conn, 'NOT_HOST', 'Só o host pode fazer isso');
             return null;
         }
         return (int) $info['room_id'];
@@ -596,8 +596,8 @@ class SignalingServer implements MessageComponentInterface
                 // Admin existe no vocabulario do dominio, mas hoje so o host modera
                 return $this->muteReject($roomId, $targetSession,
                     $isAdmin ? 'ADMIN_CANNOT_UNMUTE' : 'NOT_HOST',
-                    $isAdmin ? 'Só o anfitrião pode fazer isso'
-                             : 'Só o anfitrião pode fazer isso');
+                    $isAdmin ? 'Só o host pode fazer isso'
+                             : 'Só o host pode fazer isso');
             }
         } else {
             return $this->muteReject($roomId, $targetSession, 'INVALID_ACTION', 'Ação inválida');

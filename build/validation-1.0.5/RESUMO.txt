@@ -1,0 +1,14 @@
+Grape 1.0.5 - validacao empacotada
+
+Correcao: a pagina carregava, mas MainForm.ShowStage(Ready) ocultava o WebView2
+depois do callback de navegacao. A janela ficava roxa/vazia.
+
+Testes executados:
+- Primeira execucao limpa do dist\Grape.exe: pagina carregada e visivel; marcador 1.0.5.
+- Atualizacao de uma instalacao 1.0.4: banco/preferencias preservados; marcador 1.0.5; pagina visivel.
+- Segunda abertura: sem reextracao; pagina visivel.
+- Fechamento: zero processos PHP/Caddy/MariaDB/WebView2 e zero portas 33070/8181/8182/8443.
+
+Hash SHA-256:
+dist\Grape.exe       451E2B6E660ADC39A82677D269DB692211FDA0762379FBB4D76714CD2059FCE9
+dist\Grape\Grape.exe 05854445661A5FAFE83FEF7D24AB67BBE000A2FB13634BD6F8E31DE4DAB313DD

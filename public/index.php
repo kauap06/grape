@@ -41,7 +41,8 @@ $prefsJson = json_encode(
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <meta name="description" content="Grape — conversas com voz, vídeo e compartilhamento de tela">
     <meta name="theme-color" content="#0e0a1c">
-    <link rel="icon" type="image/png" href="<?= Url::asset('assets/img/logo-grape.png') ?>">
+    <link rel="icon" type="image/png" sizes="32x32" href="<?= Url::asset('assets/img/logo-grape-32.png') ?>">
+    <link rel="preload" href="<?= $baseUrl ?>/assets/fonts/plus-jakarta-sans-latin.woff2" as="font" type="font/woff2" crossorigin>
     <title>Grape</title>
     <link rel="stylesheet" href="<?= Url::asset('assets/css/main.css') ?>">
     <link rel="stylesheet" href="<?= Url::asset('assets/css/theme.css') ?>">
@@ -52,13 +53,13 @@ $prefsJson = json_encode(
         <span class="blob blob-tl"></span>
         <span class="blob blob-tr"></span>
         <span class="blob blob-br"></span>
-        <img class="deco-grapes" src="<?= Url::asset('assets/img/logo-grape.png') ?>" alt="">
+        <img class="deco-grapes" src="<?= Url::asset('assets/img/logo-grape.png') ?>" alt="" decoding="async" fetchpriority="low">
     </div>
     <div class="app-container">
         <header class="header">
             <div class="header-content">
                 <div class="logo">
-                    <img class="logo-mark" src="<?= Url::asset('assets/img/logo-grape.png') ?>" width="44" height="43" alt="">
+                    <img class="logo-mark" src="<?= Url::asset('assets/img/logo-grape.png') ?>" width="44" height="43" alt="" decoding="async" fetchpriority="high">
                     <span class="logo-text">grape</span>
                 </div>
                 <nav class="header-nav">

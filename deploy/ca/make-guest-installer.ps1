@@ -1,4 +1,4 @@
-# Grape - Gera o instalador de certificado para convidados (uso interno).
+﻿# Grape - Gera o instalador de certificado para convidados (uso interno).
 # Chamado por make-guest-installer.bat. Sem ele nao funciona, pois precisa
 # reescrever o modelo com o certificado do host embutido.
 
@@ -30,7 +30,7 @@ try {
         exit 2
     }
 
-    $template = Get-Content -LiteralPath $TemplatePath -Raw
+    $template = Get-Content -LiteralPath $TemplatePath -Raw -Encoding UTF8
     if ($template.IndexOf('@CERT_BASE64@') -lt 0) {
         Write-Error "Modelo sem o marcador @CERT_BASE64@: $TemplatePath"
         exit 2

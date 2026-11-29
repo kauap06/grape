@@ -20,7 +20,7 @@ REM Se o certificado ainda tem "@", o arquivo nao passou pelo gerador
 set "CHK=@"
 if not "%GRAPE_CA_B64:@=%"=="%GRAPE_CA_B64%" (
     echo ERRO: este arquivo nao foi gerado corretamente.
-    echo Rode deploy\ca\make-guest-installer.bat no PC do anfitrião.
+    echo Rode deploy\ca\make-guest-installer.bat no PC do host.
     if "%SILENT%"=="0" pause
     exit /b 1
 )
@@ -40,7 +40,7 @@ if errorlevel 1 goto :erro
 
 del "%TMP_PEM%" "%TMP_CRT%" >nul 2>&1
 echo Pronto! Este PC agora confia no certificado do Grape. Feche e reabra o navegador.
-echo Agora abra o link da sala que o anfitrião enviou ^(começa com https://^).
+echo Agora abra o link da sala que o host enviou ^(comeca com https://^).
 if "%SILENT%"=="1" exit /b 0
 pause
 exit /b 0
@@ -50,6 +50,6 @@ del "%TMP_PEM%" "%TMP_CRT%" >nul 2>&1
 echo.
 echo ERRO: nao foi possivel instalar o certificado.
 echo Se persistir, abra certlm.msc ^> Autoridades de Certificacao Raiz Confiaveis
-echo e importe manualmente o certificado do anfitrião ^(caddy-root.crt^).
+echo e importe manualmente o certificado do host ^(caddy-root.crt^).
 if "%SILENT%"=="0" pause
 exit /b 1

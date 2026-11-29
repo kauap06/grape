@@ -16,6 +16,27 @@ namespace Grape.Bootstrap
         private const int FooterSize = 32;
         private const string Magic = "GRAPESF1";
 
+        private static readonly string[] RequiredPayload = new string[]
+        {
+            "Grape.exe",
+            "bin\\start-host.bat",
+            "bin\\stop-host.bat",
+            "database\\bootstrap.php",
+            "database\\migrate.php",
+            "database\\healthcheck.php",
+            "deploy\\Caddyfile",
+            "deploy\\ca\\make-guest-installer.bat",
+            "deploy\\ca\\guest-installer-template.bat",
+            "portable\\php\\php.exe",
+            "portable\\caddy\\caddy.exe",
+            "portable\\mariadb\\bin\\mysqld.exe",
+            "portable\\mariadb\\bin\\mariadb-install-db.exe",
+            "portable\\mariadb\\bin\\mariadb-admin.exe",
+            "public\\index.php",
+            "vendor\\autoload.php",
+            "runtime\\webview2\\msedgewebview2.exe"
+        };
+
         [STAThread]
         private static int Main(string[] args)
         {
@@ -24,6 +45,10 @@ namespace Grape.Bootstrap
             try
             {
                 return Run(args);
+            }
+            catch (OperationCanceledException)
+            {
+                return 0;
             }
             catch (Exception ex)
             {
@@ -53,7 +78,7 @@ namespace Grape.Bootstrap
 
             string inner = Path.Combine(root, "Grape.exe");
             string marker = Path.Combine(root, ".payload-version");
-            bool needsExtract = !File.Exists(inner) || ReadMarker(marker) != footer.Version;
+            string extracting = Path.Combine(root, ".payload-extracting");
             bool created;
             string mutexName = "GrapeLauncher_" + ShortHash(root);
 
@@ -66,10 +91,27 @@ namespace Grape.Bootstrap
                     return 0;
                 }
 
-                if (needsExtract)
+                bool ready = InstallReady(root, marker, extracting, footer.Version);
+                LogBootstrap("Start: version=" + footer.Version + "; ready=" + ready + "; root=" + root);
+                if (!ready)
                 {
-                    ExtractWithProgress(exe, footer, root);
-                    File.WriteAllText(marker, footer.Version, Encoding.ASCII);
+                    try
+                    {
+                        File.WriteAllText(extracting, DateTime.Now.ToString("u"), Encoding.ASCII);
+                        ExtractWithProgress(exe, footer, root);
+                        string missing;
+                        if (!PayloadComplete(root, out missing))
+                            throw new InvalidDataException("O pacote extraído está incompleto: " + missing);
+                        try { File.Delete(extracting); }
+                        catch { }
+                        File.WriteAllText(marker, footer.Version, Encoding.ASCII);
+                        LogBootstrap("Extraction complete; payload validated; marker=" + footer.Version);
+                    }
+                    catch (Exception ex)
+                    {
+                        LogBootstrap("Extraction failed: " + ex);
+                        throw;
+                    }
                 }
             }
 
@@ -86,6 +128,49 @@ namespace Grape.Bootstrap
             return 0;
         }
 
+        private static bool InstallReady(string root, string marker, string extracting, string version)
+        {
+            if (File.Exists(extracting)) return false;
+            if (ReadMarker(marker) != version) return false;
+            string missing;
+            return PayloadComplete(root, out missing);
+        }
+
+        private static bool PayloadComplete(string root, out string missing)
+        {
+            foreach (string relative in RequiredPayload)
+            {
+                string path = Path.Combine(root, relative.Replace('\\', Path.DirectorySeparatorChar));
+                try
+                {
+                    FileInfo info = new FileInfo(path);
+                    if (!info.Exists || info.Length == 0)
+                    {
+                        missing = relative;
+                        return false;
+                    }
+                }
+                catch
+                {
+                    missing = relative;
+                    return false;
+                }
+            }
+            missing = null;
+            return true;
+        }
+
+        private static void LogBootstrap(string message)
+        {
+            try
+            {
+                string log = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Grape", "bootstrap.log");
+                Directory.CreateDirectory(Path.GetDirectoryName(log));
+                File.AppendAllText(log, DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss") + " " + message + Environment.NewLine, Encoding.UTF8);
+            }
+            catch { }
+        }
+
         private static void ExtractWithProgress(string exe, Footer footer, string root)
         {
             using (SplashForm splash = new SplashForm())
@@ -98,16 +183,19 @@ namespace Grape.Bootstrap
                     using (SubStream sub = new SubStream(file, footer.Offset, footer.Length))
                     using (ZipArchive zip = new ZipArchive(sub, ZipArchiveMode.Read))
                     {
-                        int total = zip.Entries.Count;
-                        int done = 0;
-                        splash.SetProgress(0, total, "Preparando os arquivos...");
+                        long total = 0;
+                        foreach (ZipArchiveEntry entry in zip.Entries) total += Math.Max(0, entry.Length);
+                        long done = 0;
+                        splash.SetProgress(0, total);
                         foreach (ZipArchiveEntry entry in zip.Entries)
                         {
+                            if (splash.Cancelled) throw new OperationCanceledException();
+                            long entryLength = Math.Max(0, entry.Length);
                             string name = entry.FullName.Replace('\\', '/');
-                            if (String.IsNullOrEmpty(name)) { done++; continue; }
+                            if (String.IsNullOrEmpty(name)) { done += entryLength; continue; }
                             bool isDir = name.EndsWith("/", StringComparison.Ordinal);
                             string relative = name.TrimEnd('/').Replace('/', Path.DirectorySeparatorChar);
-                            if (relative.Length == 0) { done++; continue; }
+                            if (relative.Length == 0) { done += entryLength; continue; }
                             string dest = Path.GetFullPath(Path.Combine(root, relative));
                             string rootPrefix = root + Path.DirectorySeparatorChar;
                             if (dest != root && !dest.StartsWith(rootPrefix, StringComparison.OrdinalIgnoreCase))
@@ -116,13 +204,13 @@ namespace Grape.Bootstrap
                             if (isDir)
                             {
                                 Directory.CreateDirectory(dest);
-                                done++;
+                                done += entryLength;
                                 continue;
                             }
 
                             if (IsPreserved(relative))
                             {
-                                done++;
+                                done += entryLength;
                                 continue;
                             }
 
@@ -131,15 +219,12 @@ namespace Grape.Bootstrap
                             using (Stream input = entry.Open())
                             using (FileStream output = new FileStream(dest, FileMode.Create, FileAccess.Write, FileShare.None))
                             {
-                                CopyStream(input, output);
+                                CopyStream(input, output, splash, entryLength, done, total);
                             }
 
-                            done++;
-                            if (done % 15 == 0 || done == total)
-                            {
-                                splash.SetProgress(done, total, Path.GetFileName(dest));
-                                Application.DoEvents();
-                            }
+                            done += entryLength;
+                            splash.SetProgress(done, total);
+                            Application.DoEvents();
                         }
                     }
 
@@ -165,11 +250,24 @@ namespace Grape.Bootstrap
                 || value.StartsWith("deploy/ca/dist/", StringComparison.Ordinal);
         }
 
-        private static void CopyStream(Stream input, Stream output)
+        private static void CopyStream(Stream input, Stream output, SplashForm splash, long entryLength, long done, long total)
         {
             byte[] buffer = new byte[131072];
+            long copied = 0;
+            long nextReport = 2 * 1024 * 1024;
             int read;
-            while ((read = input.Read(buffer, 0, buffer.Length)) > 0) output.Write(buffer, 0, read);
+            while ((read = input.Read(buffer, 0, buffer.Length)) > 0)
+            {
+                if (splash.Cancelled) throw new OperationCanceledException();
+                output.Write(buffer, 0, read);
+                copied += read;
+                if (copied >= nextReport)
+                {
+                    splash.SetProgress(done + copied, total);
+                    Application.DoEvents();
+                    nextReport += 2 * 1024 * 1024;
+                }
+            }
         }
 
         private static string JoinArguments(string[] args)
@@ -311,12 +409,15 @@ namespace Grape.Bootstrap
             private readonly Label _percent;
             private readonly Panel _track;
             private readonly Panel _fill;
+            private readonly Button _cancel;
+            private bool _cancelled;
 
             public SplashForm()
             {
                 Text = "Grape";
-                ClientSize = new Size(620, 208);
+                ClientSize = new Size(560, 190);
                 FormBorderStyle = FormBorderStyle.FixedDialog;
+                ControlBox = false;
                 MaximizeBox = false;
                 MinimizeBox = false;
                 StartPosition = FormStartPosition.CenterScreen;
@@ -329,54 +430,59 @@ namespace Grape.Bootstrap
                 title.Text = "Preparando o Grape";
                 title.Font = new Font("Segoe UI Semibold", 18f);
                 title.ForeColor = ForeColor;
-                title.SetBounds(30, 26, 560, 34);
+                title.SetBounds(30, 24, 500, 34);
                 Controls.Add(title);
 
-                Label hint = new Label();
-                hint.Text = "Esta etapa acontece só na primeira abertura.";
-                hint.ForeColor = Color.FromArgb(168, 168, 184);
-                hint.SetBounds(32, 66, 556, 22);
-                Controls.Add(hint);
-
                 _track = new Panel();
-                _track.SetBounds(32, 110, 556, 8);
+                _track.SetBounds(32, 114, 498, 6);
                 _track.BackColor = Color.FromArgb(50, 48, 66);
                 Controls.Add(_track);
 
                 _fill = new Panel();
-                _fill.SetBounds(0, 0, 0, 8);
+                _fill.SetBounds(0, 0, 0, 6);
                 _fill.BackColor = Color.FromArgb(139, 92, 246);
                 _track.Controls.Add(_fill);
 
                 _detail = new Label();
-                _detail.Text = "Preparando os arquivos...";
+                _detail.Text = "Extraindo os arquivos...";
                 _detail.ForeColor = Color.FromArgb(190, 190, 204);
                 _detail.AutoEllipsis = true;
-                _detail.SetBounds(32, 132, 480, 22);
+                _detail.SetBounds(32, 78, 400, 22);
                 Controls.Add(_detail);
 
                 _percent = new Label();
                 _percent.Text = "0%";
                 _percent.TextAlign = ContentAlignment.MiddleRight;
                 _percent.ForeColor = Color.FromArgb(190, 190, 204);
-                _percent.SetBounds(520, 132, 68, 22);
+                _percent.SetBounds(440, 78, 90, 22);
                 Controls.Add(_percent);
 
-                Label note = new Label();
-                note.Text = "O Grape precisa extrair os componentes para iniciar sem instalações.";
-                note.ForeColor = Color.FromArgb(120, 120, 138);
-                note.SetBounds(32, 166, 556, 22);
-                Controls.Add(note);
+                _cancel = new Button();
+                _cancel.Text = "Cancelar";
+                _cancel.SetBounds(440, 144, 90, 28);
+                _cancel.FlatStyle = FlatStyle.Flat;
+                _cancel.FlatAppearance.BorderColor = Color.FromArgb(76, 70, 100);
+                _cancel.BackColor = Color.FromArgb(30, 28, 42);
+                _cancel.ForeColor = Color.FromArgb(220, 220, 232);
+                _cancel.Click += delegate
+                {
+                    _cancelled = true;
+                    _cancel.Enabled = false;
+                    _detail.Text = "Cancelando...";
+                };
+                Controls.Add(_cancel);
             }
 
-            public void SetProgress(int done, int total, string name)
+            public bool Cancelled { get { return _cancelled; } }
+
+            public void SetProgress(long done, long total)
             {
+                if (_cancelled) return;
                 int percent = total > 0 ? (int)Math.Round(done * 100.0 / total) : 0;
                 if (percent < 0) percent = 0;
                 if (percent > 100) percent = 100;
                 _percent.Text = percent + "%";
                 _fill.Width = (int)Math.Round(_track.ClientSize.Width * percent / 100.0);
-                if (!String.IsNullOrEmpty(name)) _detail.Text = name;
                 _fill.Refresh();
             }
 

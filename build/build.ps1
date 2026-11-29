@@ -101,7 +101,8 @@ if (-not (Test-Path -LiteralPath $manifest)) { throw "Manifest not found: $manif
 $sources = @(
     (Join-Path $launcherDir "Launcher.cs"),
     (Join-Path $launcherDir "MainForm.cs"),
-    (Join-Path $launcherDir "Dialogs.cs")
+    (Join-Path $launcherDir "Dialogs.cs"),
+    (Join-Path $launcherDir "Runtime.cs")
 )
 foreach ($source in $sources) {
     if (-not (Test-Path -LiteralPath $source)) { throw "Source not found: $source" }
@@ -173,8 +174,8 @@ $info = @(
     ("Output: " + $outputExe),
     ("SHA256: " + $hash),
     ("Sources SHA256: " + $sourceHash),
-    ("Version: " + "1.0.0"),
-    ("Desktop runtime: Microsoft.Web.WebView2 1.0.4314.35 (x64)"),
+    ("Version: " + "1.0.7"),
+    ("Desktop runtime: Microsoft.Web.WebView2 1.0.5314.35 (x64)"),
     ("Architecture: x64")
 )
 Set-Content -LiteralPath (Join-Path $scriptDir "build-info.txt") -Value $info -Encoding UTF8
