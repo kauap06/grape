@@ -38,6 +38,7 @@ if not exist "%PROJECT_DIR%\vendor\autoload.php" call :fail DEPENDENCIES "PHP" "
 if not exist "%PROJECT_DIR%\database\bootstrap.php" call :fail DEPENDENCIES "Banco de dados" "O inicializador do banco de dados nao foi encontrado. Reinstale o aplicativo." 10
 if not exist "%PROJECT_DIR%\database\migrate.php" call :fail DEPENDENCIES "Banco de dados" "O migrador do banco de dados nao foi encontrado. Reinstale o aplicativo." 10
 if not exist "%PROJECT_DIR%\deploy\Caddyfile" call :fail DEPENDENCIES "Caddy" "A configuracao HTTPS nao foi encontrada. Reinstale o aplicativo." 10
+if not exist "%PROJECT_DIR%\deploy\Caddyfile.internal" call :fail DEPENDENCIES "Caddy" "A configuracao HTTPS de compatibilidade nao foi encontrada. Reinstale o aplicativo." 10
 if not exist "%PROJECT_DIR%\deploy\ca\guest-installer-template.bat" call :fail DEPENDENCIES "Certificado" "O modelo do instalador de certificado nao foi encontrado. Reinstale o aplicativo." 10
 
 REM ---- OPcache ---------------------------------------------------------------
@@ -168,7 +169,16 @@ if !WS_OK! EQU 0 call :fail WEBSOCKET "WebSocket" "O canal de sinalizacao nao ab
 
 REM ---- Caddy / HTTPS ----------------------------------------------------------
 call :stage HTTPS "Iniciando o acesso seguro HTTPS" "Caddy"
-start "Grape HTTPS (Caddy)" %HIDDEN% /D "%PROJECT_DIR%" cmd /c ""%CADDY_EXE%" run --config deploy\Caddyfile > logs\caddy.log 2>&1"
+REM O launcher gera um certificado exclusivo deste host, assinado pela CA
+REM compartilhada do Grape. Sem esses arquivos (instalacao antiga), usa o TLS
+REM interno do Caddy e a CA local, exatamente como antes.
+set "CADDY_CONFIG=deploy\Caddyfile.internal"
+set "CA_ROOT=%APPDATA%\Caddy\pki\authorities\local\root.crt"
+if defined GRAPE_TLS_CERT if exist "%GRAPE_TLS_CERT%" if defined GRAPE_TLS_KEY if exist "%GRAPE_TLS_KEY%" (
+    set "CADDY_CONFIG=deploy\Caddyfile"
+    set "CA_ROOT=%PROJECT_DIR%\deploy\ca\trust\grape-root.crt"
+)
+start "Grape HTTPS (Caddy)" %HIDDEN% /D "%PROJECT_DIR%" cmd /c ""%CADDY_EXE%" run --config "%CADDY_CONFIG%" > logs\caddy.log 2>&1"
 set "HTTPS_OK=0"
 for /l %%n in (1,1,60) do (
     if !HTTPS_OK! EQU 0 (
@@ -181,7 +191,6 @@ if !HTTPS_OK! EQU 0 call :fail HTTPS "Caddy" "O acesso HTTPS nao respondeu em lo
 
 REM ---- CA e instalador para convidados ----------------------------------------
 call :stage CERTIFICATES "Preparando o certificado de seguranca" "Certificado"
-set "CA_ROOT=%APPDATA%\Caddy\pki\authorities\local\root.crt"
 set "CA_OK=0"
 for /l %%n in (1,1,45) do (
     if !CA_OK! EQU 0 (
@@ -189,7 +198,7 @@ for /l %%n in (1,1,45) do (
         if !CA_OK! EQU 0 ping -n 2 -w 1000 127.0.0.1 >nul 2>&1
     )
 )
-if !CA_OK! EQU 0 call :fail CERTIFICATES "Certificado" "O Caddy nao gerou a autoridade certificadora local em %APPDATA%\Caddy. Consulte logs\caddy.log." 60
+if !CA_OK! EQU 0 call :fail CERTIFICATES "Certificado" "A raiz confiavel do Grape nao foi encontrada. Consulte logs\caddy.log." 60
 
 if not exist "%PROJECT_DIR%\deploy\ca\dist" mkdir "%PROJECT_DIR%\deploy\ca\dist" >nul 2>&1
 copy /Y "%CA_ROOT%" "%PROJECT_DIR%\deploy\ca\dist\caddy-root.crt" >nul 2>&1

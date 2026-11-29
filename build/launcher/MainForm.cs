@@ -329,23 +329,18 @@ namespace Grape.Launcher
     {
         private const int GWL_EXSTYLE = -20;
         private const int WS_EX_TOOLWINDOW = 0x00000080;
-        private const int SW_HIDE = 0;
-        private const int SW_SHOWNOACTIVATE = 4;
         private const int SW_MINIMIZE = 6;
         private const uint SWP_NOSIZE = 0x0001;
         private const uint SWP_NOMOVE = 0x0002;
         private const uint SWP_NOZORDER = 0x0004;
         private const uint SWP_NOACTIVATE = 0x0010;
         private const uint SWP_FRAMECHANGED = 0x0020;
-        private const string ChromiumWindowClass = "Chrome_WidgetWin_1";
 
         private readonly Timer _timer;
-        private readonly string _host;
         private bool _disposed;
 
-        public ShareIndicatorHider(string localUrl)
+        public ShareIndicatorHider()
         {
-            _host = new Uri(localUrl).Authority;
             _timer = new Timer();
             _timer.Interval = 250;
             _timer.Tick += delegate { Sweep(); };
@@ -366,7 +361,8 @@ namespace Grape.Launcher
             {
                 StringBuilder className = new StringBuilder(64);
                 if (GetClassName(hwnd, className, className.Capacity) == 0) return true;
-                if (!string.Equals(className.ToString(), ChromiumWindowClass, StringComparison.Ordinal)) return true;
+                string cls = className.ToString();
+                if (cls != "Chrome_WidgetWin_1" && cls != "Chrome_WidgetWin_0") return true;
 
                 StringBuilder title = new StringBuilder(512);
                 if (GetWindowText(hwnd, title, title.Capacity) == 0) return true;
@@ -388,21 +384,48 @@ namespace Grape.Launcher
 
         private bool IsShareIndicator(string title)
         {
-            if (string.IsNullOrEmpty(title) || !title.StartsWith(_host, StringComparison.OrdinalIgnoreCase)) return false;
-            return title.IndexOf("compartilhando", StringComparison.OrdinalIgnoreCase) >= 0
-                || title.IndexOf("sharing", StringComparison.OrdinalIgnoreCase) >= 0;
+            if (string.IsNullOrEmpty(title)) return false;
+            string lower = title.ToLowerInvariant();
+
+            // Nunca toca no seletor de tela, na barra de permissão do site ou
+            // em diálogos de captura: esses títulos usam o verbo no infinitivo
+            // ("Compartilhar sua tela") ou palavras de escolha.
+            if (lower.IndexOf("selecion") >= 0 || lower.IndexOf("escolh") >= 0 ||
+                lower.IndexOf("choose") >= 0 || lower.IndexOf("select") >= 0 ||
+                lower.IndexOf("capturar") >= 0 || lower.IndexOf("capture") >= 0 ||
+                lower.IndexOf("compartilhar") >= 0 || lower.IndexOf("transmitir") >= 0)
+            {
+                return false;
+            }
+
+            // A janela do Chromium traz o estado no gerúndio, em português ou
+            // inglês. Não exigimos a autoridade local: convidados abrem a sala
+            // pelo IP do host e também recebem essa janela separada.
+            return lower.IndexOf("está compartilhando") >= 0 ||
+                lower.IndexOf("esta compartilhando") >= 0 ||
+                lower.IndexOf("está transmitindo") >= 0 ||
+                lower.IndexOf("esta transmitindo") >= 0 ||
+                lower.IndexOf("compartilhando sua tela") >= 0 ||
+                lower.IndexOf("compartilhando a tela") >= 0 ||
+                lower.IndexOf("compartilhando uma janela") >= 0 ||
+                lower.IndexOf("is sharing") >= 0 ||
+                lower.IndexOf("is transmitting") >= 0 ||
+                lower.IndexOf("sharing your screen") >= 0 ||
+                lower.IndexOf("sharing a window") >= 0 ||
+                lower.IndexOf("sharing your tab") >= 0;
         }
 
         private void Hide(IntPtr hwnd)
         {
+            // Minimiza (não destrói) a janela: fechar encerraria a captura.
+            // Não chamamos SW_HIDE seguido de SW_SHOWNOACTIVATE, que fazia a
+            // janela reaparecer por um instante a cada varredura.
             int exStyle = GetWindowLong(hwnd, GWL_EXSTYLE);
             if ((exStyle & WS_EX_TOOLWINDOW) == 0)
             {
                 SetWindowLong(hwnd, GWL_EXSTYLE, exStyle | WS_EX_TOOLWINDOW);
                 SetWindowPos(hwnd, IntPtr.Zero, 0, 0, 0, 0,
                     SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_FRAMECHANGED);
-                ShowWindow(hwnd, SW_HIDE);
-                ShowWindow(hwnd, SW_SHOWNOACTIVATE);
             }
 
             if (!IsIconic(hwnd)) ShowWindow(hwnd, SW_MINIMIZE);
@@ -708,8 +731,8 @@ namespace Grape.Launcher
         private string _remoteRoomOrigin;
         private string _pendingNavigationUri;
         private string _failedRemoteUri;
-        private string _remoteTrustDeniedOrigin;
         private bool _remoteNavigationCancelled;
+        private string _certificateErrorDetail;
 
         public MainForm(LauncherContext context)
         {
@@ -738,7 +761,7 @@ namespace Grape.Launcher
             catch { }
 
             BuildShell();
-            _shareIndicatorHider = new ShareIndicatorHider(AppInfo.LocalUrl);
+            _shareIndicatorHider = new ShareIndicatorHider();
             Shown += OnShown;
             FormClosing += OnFormClosing;
             FormClosed += OnFormClosed;
@@ -1135,6 +1158,7 @@ namespace Grape.Launcher
             if (_closing) return;
             if (string.IsNullOrEmpty(e.Uri) || e.Uri == "about:blank") return;
             _pendingNavigationUri = e.Uri;
+            _certificateErrorDetail = null;
 
             if (IsLocalAppUri(e.Uri))
             {
@@ -1145,7 +1169,6 @@ namespace Grape.Launcher
             if (IsRoomUri(e.Uri))
             {
                 _remoteRoomOrigin = OriginOf(e.Uri);
-                _remoteTrustDeniedOrigin = null;
                 _remoteNavigationCancelled = false;
                 Log.Write("Remote room navigation allowed: " + e.Uri);
                 return;
@@ -1178,6 +1201,7 @@ namespace Grape.Launcher
             if (e.IsSuccess)
             {
                 _failedRemoteUri = null;
+                _certificateErrorDetail = null;
                 _webView.Visible = true;
                 ShowStage(StartupStage.Ready, "Aplicativo aberto");
                 HideLoading();
@@ -1197,11 +1221,15 @@ namespace Grape.Launcher
             {
                 string remoteDetail = "Não foi possível entrar na sala do host " + host + "." + Environment.NewLine + Environment.NewLine;
                 remoteDetail += "O WebView2 informou: " + e.WebErrorStatus + ".";
-                if (IsCertificateStatus(e.WebErrorStatus))
+                bool certificateFailure = IsCertificateStatus(e.WebErrorStatus);
+                if (certificateFailure)
                 {
                     remoteDetail += Environment.NewLine + Environment.NewLine;
                     remoteDetail += "O certificado HTTPS desse host não é confiável neste computador. " +
-                        "Peça ao host o arquivo install-ca.bat ou confirme o certificado quando o Grape perguntar.";
+                        "Instale a autoridade do Grape uma única vez e tente novamente. " +
+                        "O host também precisa estar atualizado.";
+                    if (!String.IsNullOrEmpty(_certificateErrorDetail))
+                        remoteDetail += Environment.NewLine + Environment.NewLine + _certificateErrorDetail;
                 }
                 else
                 {
@@ -1216,19 +1244,24 @@ namespace Grape.Launcher
                     BeginInvoke(new Action(NavigateApp));
                     return;
                 }
-                ShowError("Não foi possível entrar na sala do Grape", remoteDetail, false);
+                ShowError("Não foi possível entrar na sala do Grape", remoteDetail,
+                    certificateFailure && _context.CertificateKnown && !_context.CertificateInstalled);
                 return;
             }
 
             string detail = "A página local em " + AppInfo.LocalUrl + " não carregou." + Environment.NewLine + Environment.NewLine;
             detail += "O WebView2 informou: " + e.WebErrorStatus + ".";
-            if (IsCertificateStatus(e.WebErrorStatus))
+            bool localCertificateFailure = IsCertificateStatus(e.WebErrorStatus);
+            if (localCertificateFailure)
             {
                 detail += Environment.NewLine + Environment.NewLine;
-                detail += "O Windows ainda não confia no certificado HTTPS local do Grape. Instale-o e tente novamente.";
+                detail += "O Windows ainda não confia na autoridade do Grape. Instale-a uma única vez e tente novamente.";
+                if (!String.IsNullOrEmpty(_certificateErrorDetail))
+                    detail += Environment.NewLine + Environment.NewLine + _certificateErrorDetail;
             }
             detail += Environment.NewLine + Environment.NewLine + "Registros: " + _context.LogsDir;
-            ShowError("Não foi possível carregar a página do Grape", detail, _context.CertificateKnown && !_context.CertificateInstalled);
+            ShowError("Não foi possível carregar a página do Grape", detail,
+                localCertificateFailure && _context.CertificateKnown && !_context.CertificateInstalled);
         }
 
         private void OnNewWindowRequested(object sender, CoreWebView2NewWindowRequestedEventArgs e)
@@ -1237,7 +1270,6 @@ namespace Grape.Launcher
             if (IsRoomUri(e.Uri))
             {
                 _remoteRoomOrigin = OriginOf(e.Uri);
-                _remoteTrustDeniedOrigin = null;
                 if (_webView != null && _webView.CoreWebView2 != null) _webView.CoreWebView2.Navigate(e.Uri);
                 return;
             }
@@ -1282,109 +1314,15 @@ namespace Grape.Launcher
             }
 
             string requestUri = e.RequestUri;
+            // A confiança é sempre verificada pelo Windows/WebView2. Não existe
+            // mais "entrar mesmo assim": instalar a raiz compartilhada do Grape
+            // uma vez resolve todos os hosts e mantém a conexão verificada.
             e.Action = CoreWebView2ServerCertificateErrorAction.Cancel;
-            if (!IsRemoteRoomUri(requestUri))
-            {
-                Log.Write("Blocked certificate error outside remote room: " + requestUri + " / " + e.ErrorStatus);
-                return;
-            }
-
-            if (!String.IsNullOrEmpty(_remoteTrustDeniedOrigin) &&
-                IsSameOrigin(requestUri, _remoteTrustDeniedOrigin))
-            {
-                _remoteNavigationCancelled = true;
-                return;
-            }
-
-            Uri parsed = null;
-            try { parsed = new Uri(requestUri); } catch { }
-            if (parsed == null) return;
-            string host = parsed.Host;
-
-            X509Certificate2 root = null;
-            string downloadError = null;
-            Cursor previousCursor = Cursor;
-            try
-            {
-                Cursor = Cursors.WaitCursor;
-                root = CertTool.DownloadRoot(host, parsed.Port, out downloadError);
-            }
-            finally
-            {
-                Cursor = previousCursor;
-            }
-
-            try
-            {
-                if (root == null)
-                {
-                    Log.Write("Remote CA unavailable for " + host + ": " + downloadError);
-                    string unavailable = "Não foi possível obter o certificado público do host " + host + "." +
-                        Environment.NewLine + Environment.NewLine +
-                        "Deseja entrar nesta sala mesmo assim? A conexão não será verificada." +
-                        Environment.NewLine + Environment.NewLine + "Detalhe: " + (downloadError ?? "sem resposta");
-                    DialogResult fallbackWithoutRoot = MessageBox.Show(this, unavailable, "Certificado do host",
-                        MessageBoxButtons.YesNo, MessageBoxIcon.Warning, MessageBoxDefaultButton.Button2);
-                    if (fallbackWithoutRoot == DialogResult.Yes)
-                    {
-                        e.Action = CoreWebView2ServerCertificateErrorAction.AlwaysAllow;
-                        Log.Write("Remote room allowed without certificate validation: " + host);
-                    }
-                    else
-                    {
-                        _remoteNavigationCancelled = true;
-                    }
-                    return;
-                }
-
-                string prompt = "O host " + host + " usa um certificado próprio." + Environment.NewLine + Environment.NewLine +
-                    "Para entrar com segurança, o Grape pode confiar no certificado público desse host nesta conta do Windows. " +
-                    "Isso permite identificar o computador do host, mas não dá acesso aos seus arquivos." + Environment.NewLine + Environment.NewLine +
-                    "Certificado: " + root.Subject + Environment.NewLine +
-                    "Validade: " + root.NotAfter.ToString("dd/MM/yyyy") + Environment.NewLine +
-                    "Impressão digital: " + root.Thumbprint + Environment.NewLine + Environment.NewLine +
-                    "Confiar neste host e entrar?";
-                DialogResult answer = MessageBox.Show(this, prompt, "Certificado do host",
-                    MessageBoxButtons.YesNo, MessageBoxIcon.Question, MessageBoxDefaultButton.Button2);
-                if (answer != DialogResult.Yes)
-                {
-                    _remoteTrustDeniedOrigin = _remoteRoomOrigin;
-                    _remoteNavigationCancelled = true;
-                    Log.Write("Remote certificate declined: " + host + "; thumbprint=" + root.Thumbprint);
-                    return;
-                }
-
-                string installOutput;
-                bool installed = CertTool.InstallRoot(root, out installOutput);
-                Log.Write("Remote CA trust: host=" + host + "; thumbprint=" + root.Thumbprint +
-                    "; installed=" + installed + "; output=" + (installOutput == null ? String.Empty : installOutput.Trim()));
-                if (installed)
-                {
-                    e.Action = CoreWebView2ServerCertificateErrorAction.AlwaysAllow;
-                    return;
-                }
-
-                string failed = "Não foi possível instalar o certificado do host " + host + "." +
-                    Environment.NewLine + Environment.NewLine +
-                    "Deseja entrar nesta sala mesmo assim? A conexão não será verificada." +
-                    Environment.NewLine + Environment.NewLine + "Detalhe: " + (installOutput ?? "sem resposta");
-                DialogResult fallbackAfterInstall = MessageBox.Show(this, failed, "Certificado do host",
-                    MessageBoxButtons.YesNo, MessageBoxIcon.Warning, MessageBoxDefaultButton.Button2);
-                if (fallbackAfterInstall == DialogResult.Yes)
-                {
-                    e.Action = CoreWebView2ServerCertificateErrorAction.AlwaysAllow;
-                    Log.Write("Remote room allowed after CA install failure: " + host);
-                }
-                else
-                {
-                    _remoteNavigationCancelled = true;
-                }
-            }
-            finally
-            {
-                if (root != null) root.Dispose();
-            }
+            _certificateErrorDetail = "O Windows rejeitou o certificado de " + requestUri + " (" + e.ErrorStatus + "). " +
+                "Instale a autoridade do Grape no botão Instalar certificado e tente novamente.";
+            Log.Write("TLS certificate rejected: " + requestUri + " / " + e.ErrorStatus);
         }
+
 
         private void OnProcessFailed(object sender, CoreWebView2ProcessFailedEventArgs e)
         {
@@ -1561,7 +1499,7 @@ namespace Grape.Launcher
                 _context.MarkFirstRunCompleted("declined");
                 UpdateCertUi();
                 MessageBox.Show(this,
-                    "O certificado não foi instalado. O Grape vai tentar carregar, mas a janela pode exibir um erro de certificado." + Environment.NewLine + Environment.NewLine +
+                    "O certificado não foi instalado. Sem ele o Windows não abre a página HTTPS do Grape com segurança." + Environment.NewLine + Environment.NewLine +
                     "Use Instalar certificado na barra de título quando quiser corrigir isso.",
                     "Certificado não instalado", MessageBoxButtons.OK, MessageBoxIcon.Information);
                 return;
@@ -1580,14 +1518,14 @@ namespace Grape.Launcher
             string failure = result == null ? "Não foi possível iniciar o instalador." : result.Describe();
             MessageBox.Show(this,
                 "O certificado não foi instalado." + Environment.NewLine + Environment.NewLine + failure + Environment.NewLine + Environment.NewLine +
-                "A página ainda pode carregar, mas o acesso à câmera e ao microfone pode ficar bloqueado. Você pode tentar novamente pela barra de título.",
+                "A página não abre sem uma conexão verificada. Você pode tentar novamente pela barra de título.",
                 "Falha ao instalar o certificado", MessageBoxButtons.OK, MessageBoxIcon.Warning);
             UpdateCertUi();
         }
 
         private async Task<CaInstallResult> InstallCertificateWithBusyAsync()
         {
-            BusyForm busy = new BusyForm("Instalando certificado", "Aguarde...");
+            BusyForm busy = new BusyForm("Instalando certificado", "Aceite o aviso de seguran\u00e7a do Windows, se ele aparecer.");
             busy.Show(this);
             CaInstallResult result = null;
             try
@@ -1627,7 +1565,10 @@ namespace Grape.Launcher
                     else _context.SaveCertificateState();
                     UpdateCertUi();
                     HideError();
-                    NavigateApp();
+                    string retry = _failedRemoteUri;
+                    _failedRemoteUri = null;
+                    if (!String.IsNullOrEmpty(retry)) NavigateRemote(retry);
+                    else NavigateApp();
                     return;
                 }
                 string failure = result == null ? "Não foi possível iniciar o instalador." : result.Describe();
@@ -1725,7 +1666,6 @@ namespace Grape.Launcher
                 ShowStage(StartupStage.OpeningApplication, "Entrando na sala do host");
                 _pageLoaded = false;
                 _remoteRoomOrigin = OriginOf(uri);
-                _remoteTrustDeniedOrigin = null;
                 _remoteNavigationCancelled = false;
                 _navigationGeneration++;
                 Log.Write("Navigating to remote room: " + uri);

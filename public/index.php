@@ -39,7 +39,7 @@ $prefsJson = json_encode(
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <meta name="description" content="Grape — conversas com voz, vídeo e compartilhamento de tela">
+    <meta name="description" content="Grape — conversas com voz, vídeo e transmissão de tela">
     <meta name="theme-color" content="#0e0a1c">
     <link rel="icon" type="image/png" sizes="32x32" href="<?= Url::asset('assets/img/logo-grape-32.png') ?>">
     <link rel="preload" href="<?= $baseUrl ?>/assets/fonts/plus-jakarta-sans-latin.woff2" as="font" type="font/woff2" crossorigin>

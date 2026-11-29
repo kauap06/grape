@@ -17,16 +17,17 @@ REM                                      (arrastar o .crt sobre o .bat tambem va
 REM   install-ca.bat /silent          -> sem mensagens nem "pause" (usado pelo
 REM                                      start-host.bat e por scripts)
 REM
-REM O Caddyfile usa "tls internal", entao a CA que vale e a do proprio Caddy:
+REM A raiz compartilhada do Grape fica em deploy\ca\trust\grape-root.crt.
+REM No modo antigo, sem essa raiz, o Caddy usa a CA local dele:
 REM   %APPDATA%\Caddy\pki\authorities\local\root.crt
-REM No PC do host ela existe; para os convidados, este script copia uma via
-REM para deploy\ca\dist\caddy-root.crt - envie esse arquivo e rode o .bat la.
+REM O convidado recebe somente o certificado publico da raiz (nunca a chave).
 REM ============================================
 
 setlocal enabledelayedexpansion
 set "SCRIPT_DIR=%~dp0"
 set "DIST=%SCRIPT_DIR%dist"
 set "CADDY_ROOT=%APPDATA%\Caddy\pki\authorities\local\root.crt"
+set "GRAPE_ROOT=%SCRIPT_DIR%trust\grape-root.crt"
 set "CERT="
 
 REM Argumento: "--elevated" e usado internamente quando o script se reabre como
@@ -42,7 +43,8 @@ for %%A in (%*) do if /i "%%~A"=="/silent" set "SILENT=1"
 REM 1) Arquivo informado por argumento / arrastado sobre o .bat
 if not "%CERT_ARG%"=="" if exist "%CERT_ARG%" set "CERT=%CERT_ARG%"
 
-REM 2) CA do Caddy deste PC (caso do host): instala e deixa uma copia em dist
+REM 2) Raiz compartilhada do Grape (modo novo) ou CA do Caddy deste PC.
+if not defined CERT if exist "%GRAPE_ROOT%" set "CERT=%GRAPE_ROOT%"
 if not defined CERT if exist "%CADDY_ROOT%" (
     set "CERT=%CADDY_ROOT%"
     if not exist "%DIST%" mkdir "%DIST%" >nul 2>&1
@@ -88,6 +90,7 @@ if not defined CERT (
 )
 
 if "%SILENT%"=="0" echo Instalando "%CERT%" para o usuario atual ^(sem precisar de administrador^)...
+if "%SILENT%"=="0" echo Se o Windows abrir o "Aviso de Seguranca", clique em Sim para confiar na raiz do Grape.
 
 REM Converte o PEM para DER antes de instalar: o "certutil -addstore" falha
 REM direto no PEM da CA do Caddy (DecodeFile: ERROR_INVALID_NAME).
@@ -145,7 +148,7 @@ if errorlevel 1 goto :fail
 
 :ok
 if "%SILENT%"=="1" (
-    echo Certificado HTTPS confiado neste PC ^(CA do Caddy^).
+    echo Certificado HTTPS confiado neste PC ^(raiz do Grape^).
     exit /b 0
 )
 echo Pronto. Este PC agora confia no certificado do Grape. Feche e reabra o navegador.
@@ -155,7 +158,7 @@ exit /b 0
 
 :fail
 if "%SILENT%"=="1" (
-    echo AVISO: nao foi possivel confiar na CA do Caddy automaticamente.
+    echo AVISO: nao foi possivel confiar na raiz do Grape automaticamente.
     exit /b 1
 )
 echo.

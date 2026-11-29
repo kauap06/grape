@@ -50,12 +50,12 @@ namespace Grape.Launcher
             title.SetBounds(68, 18, 540, 34);
             Controls.Add(title);
 
-            Label intro = Theme.Label("O Grape precisa deste certificado local para abrir com segurança e liberar câmera, microfone e compartilhamento de tela.", 9.5f, Theme.Text, false);
-            intro.SetBounds(24, 66, 592, 44);
+            Label intro = Theme.Label("O Grape usa uma autoridade de certificação própria para abrir todas as salas com conexão verificada. Instale-a uma única vez nesta conta do Windows: vale para este e para qualquer outro host do Grape.", 9.5f, Theme.Text, false);
+            intro.SetBounds(24, 66, 592, 60);
             Controls.Add(intro);
 
             Panel details = new Panel();
-            details.SetBounds(24, 124, 592, 64);
+            details.SetBounds(24, 134, 592, 60);
             details.BackColor = Theme.Panel;
             Theme.DrawCardBorder(details);
             Controls.Add(details);
@@ -65,7 +65,7 @@ namespace Grape.Launcher
             details.Controls.Add(cert);
 
             Label note = Theme.Label("Você pode instalar depois em Instalar certificado, na barra de título.", 9f, Theme.Muted, false);
-            note.SetBounds(24, 202, 592, 22);
+            note.SetBounds(24, 204, 592, 22);
             Controls.Add(note);
 
             Button install = Theme.Primary("Instalar");

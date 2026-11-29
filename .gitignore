@@ -14,6 +14,7 @@ portable/php/conf.d/
 data/sessions/*
 !data/sessions/.gitkeep
 data/webview2/
+data/tls/
 
 # Credenciais e segredos - nunca versionar
 .env
@@ -21,6 +22,10 @@ config/local.php
 
 # Dependencias (recriaveis com composer install)
 vendor/
+
+# Chave privada da CA de emissao: fica no host/pacote, nunca no Git
+# (o certificado publico grape-issuing.crt e versionado)
+deploy/ca/trust/*.pfx
 
 # Instalador de CA gerado por make-guest-installer (especifico do host)
 deploy/ca/dist/

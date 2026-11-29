@@ -59,6 +59,9 @@ const state = {
   pendingAvatarUpdate: false, // foto reduzida antes do 'joined'
   connection: 'connecting', // connecting | connected | disconnected
   joinedAt: null,
+  // Cronômetro da sala: origem e relógio vêm do servidor, não do cliente.
+  roomCreatedAtMs: null,
+  serverClockOffsetMs: 0,
 
   // WebRTC
   peers: new Map(), // sessionId -> peer (ver createPeerConnection)
@@ -141,15 +144,6 @@ function mediaUnavailableMessage(what) {
   }
   return `${what} não é suportado neste navegador. Tente Chrome, Edge ou Firefox`;
 }
-
-// Janela separada (nativa do sistema) com vídeo e tela
-const popout = {
-  mode: null,     // 'document' | 'video' | null
-  win: null,      // janela do Document Picture-in-Picture
-  host: null,     // raiz criada dentro da janela
-  controls: {},   // botões clonados para dentro da janela
-  nameEl: null
-};
 
 // ============================================
 // Initialization
@@ -257,8 +251,10 @@ async function shrinkStoredAvatar() {
   renderAll();
   Logger.log(`Avatar antigo reduzido de ${avatar.length} para ${reduced.length} bytes`);
 
-  // Atualiza a sala com a versão leve (se já entrou)
-  if (state.wsConnected) {
+  // Atualiza a sala com a versão leve só depois do 'joined'. Abrir o
+  // WebSocket não basta: o servidor ainda não registrou a sessão e recusaria
+  // o profile-update, deixando a foto antiga grande fora da sala.
+  if (state.wsConnected && state.joinedAt) {
     sendWebSocketMessage('profile-update', {
       display_name: state.displayName,
       avatar_data: reduced
@@ -268,12 +264,15 @@ async function shrinkStoredAvatar() {
   }
 }
 
-// O avatar viaja no 'join'; acima de 1MB o servidor fecha a conexão, então
-// manda a sala sem foto primeiro e completa depois com o profile-update.
+// O avatar viaja no 'join'. O servidor recusa mensagens acima de 1MB, então
+// fotos acima deste limite vão sem imagem e são completadas pelo
+// profile-update depois da redução. Até 700KB ainda cabem com folga no join
+// (e no MEDIUMTEXT do banco), evitando esconder uma foto válida por medo do
+// limite antigo de 200KB.
 function avatarForJoin() {
   const avatar = state.avatar;
   if (typeof avatar !== 'string') return '';
-  return avatar.length <= 200 * 1024 ? avatar : '';
+  return avatar.length <= 700 * 1024 ? avatar : '';
 }
 
 // ---- Avatares -------------------------------------------------------------
@@ -428,9 +427,6 @@ function cacheElements() {
   elements.multiBtn = $('multi-btn');
   elements.stageGrid = $('stage-grid');
   elements.fullscreenBtn = $('fullscreen-btn');
-  elements.popoutBtn = $('popout-btn');
-  elements.popinBtn = $('popin-btn');
-  elements.stageDetached = $('stage-detached');
   elements.camRestore = $('cam-restore');
   elements.panes = {
     camera: { pane: $('pane-camera'), video: $('video-camera'), empty: $('empty-camera') },
@@ -449,6 +445,13 @@ function cacheElements() {
   elements.toggleNotifBtn = $('toggle-notif-btn');
   elements.toggleCameraBtn = $('toggle-camera-btn');
   elements.toggleScreenBtn = $('toggle-screen-btn');
+  elements.switchScreenBtn = $('switch-screen-btn');
+  elements.micDeviceBtn = $('mic-device-btn');
+  elements.cameraDeviceBtn = $('camera-device-btn');
+  elements.deviceMenu = $('device-menu');
+  elements.stopStreamModal = $('stop-stream-modal');
+  elements.stopStreamCancel = $('stop-stream-cancel');
+  elements.stopStreamConfirm = $('stop-stream-confirm');
   elements.leaveCallBtn = $('leave-call-btn');
   elements.layoutBtn = $('layout-btn');
   elements.callSettingsBtn = $('call-settings-btn');
@@ -533,6 +536,12 @@ function setupEventListeners() {
     if (!elements.personMenu.hidden && !e.target.closest('#person-menu') && !e.target.closest('[data-menu]')) {
       closePersonMenu();
     }
+    if (elements.deviceMenu && !elements.deviceMenu.hidden &&
+        !e.target.closest('#device-menu') &&
+        !e.target.closest('#mic-device-btn') &&
+        !e.target.closest('#camera-device-btn')) {
+      closeDeviceMenu();
+    }
     // Seletor do Várias telas: fecha ao clicar fora (ou no próprio botão)
     if (state.view.multi.pickerOpen &&
         !e.target.closest('#multi-picker') &&
@@ -591,11 +600,8 @@ function setupEventListeners() {
     if (block) selectParticipant(block.dataset.gridSelect);
   });
   elements.fullscreenBtn?.addEventListener('click', toggleFullscreen);
-  elements.popoutBtn?.addEventListener('click', togglePopout);
   elements.multiBtn?.addEventListener('click', onMultiButton);
   elements.multiAddBtn?.addEventListener('click', onMultiAddButton);
-  elements.popinBtn?.addEventListener('click', closePopout);
-  if (popoutSupported()) elements.popoutBtn.hidden = false;
 
   // Controles
   elements.toggleMicBtn?.addEventListener('click', toggleMicrophone);
@@ -604,6 +610,18 @@ function setupEventListeners() {
   updateNotifButton();
   elements.toggleCameraBtn?.addEventListener('click', toggleCamera);
   elements.toggleScreenBtn?.addEventListener('click', toggleScreenShare);
+  elements.switchScreenBtn?.addEventListener('click', switchScreenShare);
+  elements.micDeviceBtn?.addEventListener('click', (e) => {
+    e.stopPropagation();
+    toggleDeviceMenu('audio', elements.micDeviceBtn);
+  });
+  elements.cameraDeviceBtn?.addEventListener('click', (e) => {
+    e.stopPropagation();
+    toggleDeviceMenu('video', elements.cameraDeviceBtn);
+  });
+  elements.deviceMenu?.addEventListener('click', handleDeviceMenuClick);
+  elements.stopStreamCancel?.addEventListener('click', () => Modal.close('stop-stream-modal'));
+  elements.stopStreamConfirm?.addEventListener('click', confirmStopScreenShare);
   elements.leaveCallBtn?.addEventListener('click', leaveRoom);
   elements.layoutBtn?.addEventListener('click', toggleSplit);
   elements.callSettingsBtn?.addEventListener('click', () => openSettings());
@@ -638,7 +656,12 @@ function setupEventListeners() {
 
   // Window events
   window.addEventListener('beforeunload', cleanup);
-  window.addEventListener('resize', closePersonMenu);
+  window.addEventListener('resize', () => {
+  closePersonMenu();
+  closeDeviceMenu();
+  refreshVisibleMarquees();
+});
+window.matchMedia?.('(prefers-reduced-motion: reduce)').addEventListener?.('change', refreshVisibleMarquees);
   document.addEventListener('keydown', handleKeyboardShortcuts);
 
   // Se o navegador bloqueou o autoplay de algum áudio/vídeo, o primeiro clique libera
@@ -718,12 +741,6 @@ function handleKeyboardShortcuts(e) {
     case 'd':
       e.preventDefault();
       toggleDeafen();
-      break;
-    case 'p':
-      if (popoutSupported()) {
-        e.preventDefault();
-        togglePopout();
-      }
       break;
   }
 }
@@ -853,9 +870,6 @@ async function applySpeakerToElement(audio) {
 async function applySpeakerPreference(deviceId) {
   if (!('setSinkId' in HTMLMediaElement.prototype)) return false;
   const targets = [...document.querySelectorAll('audio')];
-  if (popoutSupported() && popout.win && !popout.win.closed) {
-    targets.push(...popout.win.document.querySelectorAll('audio'));
-  }
   let applied = false;
   for (const audio of targets) {
     try {
@@ -926,6 +940,190 @@ async function switchInputDevice(kind, deviceId) {
     Logger.error('Falha ao trocar dispositivo:', e);
     Toast.error(kind === 'audio' ? 'Não foi possível trocar o microfone' : 'Não foi possível trocar a câmera');
     return false;
+  }
+}
+
+// ---- Seletor rápido de microfone/câmera --------------------------------
+function quickDeviceMeta(kind) {
+  return kind === 'audio'
+    ? { key: 'micId', list: 'microphones', title: 'Microfone', icon: 'mic' }
+    : { key: 'cameraId', list: 'cameras', title: 'Câmera', icon: 'camera' };
+}
+
+function quickDeviceList(kind) {
+  const meta = quickDeviceMeta(kind);
+  return state.availableDevices?.[meta.list] || [];
+}
+
+function quickDeviceLabel(kind, deviceId = undefined) {
+  const meta = quickDeviceMeta(kind);
+  const saved = Storage.get('devices', {});
+  const id = deviceId === undefined ? saved[meta.key] : deviceId;
+  if (!id) return 'Padrão do sistema';
+  const found = quickDeviceList(kind).find(d => d.deviceId === id);
+  return found?.label || 'Dispositivo indisponível';
+}
+
+function updateDeviceButtons() {
+  const pairs = [
+    [elements.micDeviceBtn, 'audio'],
+    [elements.cameraDeviceBtn, 'video']
+  ];
+  pairs.forEach(([btn, kind]) => {
+    if (!btn) return;
+    const meta = quickDeviceMeta(kind);
+    const label = `${meta.title}: ${quickDeviceLabel(kind)}`;
+    btn.setAttribute('aria-label', `${label}. Clique para trocar`);
+    btn.setAttribute('title', `${label} — trocar`);
+  });
+}
+
+async function toggleDeviceMenu(kind, anchor) {
+  if (elements.deviceMenu && !elements.deviceMenu.hidden && elements.deviceMenu.dataset.kind === kind) {
+    closeDeviceMenu();
+    return;
+  }
+  closePersonMenu();
+  closeMultiPicker();
+  await refreshMediaDevices();
+  renderDeviceMenu(kind);
+  positionDeviceMenu(anchor);
+  elements.deviceMenu.dataset.kind = kind;
+  elements.micDeviceBtn?.setAttribute('aria-expanded', String(kind === 'audio'));
+  elements.cameraDeviceBtn?.setAttribute('aria-expanded', String(kind === 'video'));
+}
+
+function renderDeviceMenu(kind) {
+  const menu = elements.deviceMenu;
+  if (!menu) return;
+  const meta = quickDeviceMeta(kind);
+  const saved = Storage.get('devices', {});
+  const current = saved[meta.key] || '';
+  const list = quickDeviceList(kind);
+  menu.innerHTML = '';
+
+  const head = document.createElement('div');
+  head.className = 'device-menu-head';
+  const title = document.createElement('strong');
+  title.textContent = meta.title;
+  const now = document.createElement('span');
+  now.textContent = `Em uso: ${quickDeviceLabel(kind)}`;
+  head.append(title, now);
+  menu.appendChild(head);
+
+  const addOption = (deviceId, label) => {
+    const item = document.createElement('button');
+    item.type = 'button';
+    item.className = 'device-menu-item';
+    item.setAttribute('role', 'menuitemradio');
+    item.setAttribute('aria-checked', String(deviceId === current));
+    item.dataset.deviceKind = kind;
+    item.dataset.deviceId = deviceId;
+    const name = document.createElement('span');
+    name.className = 'device-menu-name';
+    name.textContent = label;
+    item.appendChild(name);
+    if (deviceId === current) {
+      const check = document.createElement('span');
+      check.className = 'device-menu-check';
+      check.setAttribute('aria-hidden', 'true');
+      check.textContent = 'Em uso';
+      item.appendChild(check);
+    }
+    menu.appendChild(item);
+  };
+
+  addOption('', 'Padrão do sistema');
+  list.forEach(device => addOption(device.deviceId, device.label));
+
+  if (!list.length) {
+    const empty = document.createElement('p');
+    empty.className = 'device-menu-empty';
+    empty.textContent = 'Nenhum dispositivo visível. Libere o acesso nas permissões do site.';
+    menu.appendChild(empty);
+  }
+
+  const manage = document.createElement('button');
+  manage.type = 'button';
+  manage.className = 'device-menu-manage';
+  manage.dataset.deviceAction = 'manage';
+  manage.textContent = 'Gerenciar dispositivos';
+  menu.appendChild(manage);
+
+  menu.hidden = false;
+  elements.micDeviceBtn?.setAttribute('aria-expanded', String(kind === 'audio'));
+  elements.cameraDeviceBtn?.setAttribute('aria-expanded', String(kind === 'video'));
+}
+
+function positionDeviceMenu(anchor) {
+  const menu = elements.deviceMenu;
+  if (!menu || !anchor) return;
+  const rect = anchor.getBoundingClientRect();
+  const margin = 8;
+  menu.style.left = '0px';
+  menu.style.top = '0px';
+  const size = menu.getBoundingClientRect();
+  let left = rect.left + rect.width / 2 - size.width / 2;
+  left = Math.max(margin, Math.min(left, window.innerWidth - size.width - margin));
+  let top = rect.top - size.height - 10;
+  if (top < margin) top = rect.bottom + 10;
+  menu.style.left = Math.round(left) + 'px';
+  menu.style.top = Math.round(top) + 'px';
+}
+
+function closeDeviceMenu() {
+  if (!elements.deviceMenu) return;
+  elements.deviceMenu.hidden = true;
+  delete elements.deviceMenu.dataset.kind;
+  elements.micDeviceBtn?.setAttribute('aria-expanded', 'false');
+  elements.cameraDeviceBtn?.setAttribute('aria-expanded', 'false');
+}
+
+async function handleDeviceMenuClick(e) {
+  const manage = e.target.closest('[data-device-action="manage"]');
+  if (manage) {
+    closeDeviceMenu();
+    openSettings('devices');
+    return;
+  }
+  const option = e.target.closest('[data-device-id]');
+  if (!option) return;
+  e.stopPropagation();
+  await chooseQuickDevice(option.dataset.deviceKind, option.dataset.deviceId || '');
+}
+
+async function chooseQuickDevice(kind, deviceId) {
+  const meta = quickDeviceMeta(kind);
+  const previous = Storage.get('devices', {});
+  if ((previous[meta.key] || '') === deviceId) {
+    closeDeviceMenu();
+    return;
+  }
+  const label = quickDeviceLabel(kind, deviceId);
+  const next = { ...previous, [meta.key]: deviceId || null };
+  Storage.set('devices', next);
+  if (kind === 'audio' && elements.micSelect) elements.micSelect.value = deviceId;
+  if (kind === 'video' && elements.cameraSelect) elements.cameraSelect.value = deviceId;
+  closeDeviceMenu();
+
+  const active = kind === 'audio'
+    ? !!state.localStream?.getAudioTracks().length
+    : !!state.localStream?.getVideoTracks().length;
+  const applied = await switchInputDevice(kind, deviceId);
+  if (!applied) {
+    Storage.set('devices', previous);
+    if (kind === 'audio' && elements.micSelect) elements.micSelect.value = previous.micId || '';
+    if (kind === 'video' && elements.cameraSelect) elements.cameraSelect.value = previous.cameraId || '';
+    await refreshMediaDevices();
+    updateDeviceButtons();
+    return;
+  }
+  await refreshMediaDevices();
+  updateDeviceButtons();
+  if (!active) {
+    Toast.info(`${meta.title} preferido: ${label}. Ligue ${kind === 'audio' ? 'o microfone' : 'a câmera'} para usar.`);
+  } else {
+    Toast.success(`${meta.title} alterado para ${label}`);
   }
 }
 
@@ -1063,7 +1261,11 @@ function handleProfileUpdated(payload) {
   const participant = state.participants.get(payload.session_id);
   if (!participant) return;
   if (typeof payload.display_name === 'string' && payload.display_name) participant.display_name = payload.display_name;
-  participant.avatar_data = payload.avatar_data ?? null;
+  // Foto vazia/nula nunca apaga a que já está na tela: o servidor pode estar
+  // sem o dado (reconexão, cache) enquanto o arquivo ainda existe no cliente.
+  if (typeof payload.avatar_data === 'string' && payload.avatar_data !== '') {
+    participant.avatar_data = payload.avatar_data;
+  }
   renderAll();
 }
 
@@ -1336,11 +1538,34 @@ async function handleJoined(payload) {
   renderAdminControls();
   elements.roomName.textContent = state.roomName;
   if (!state.joinedAt) state.joinedAt = Date.now();
+  if (Number.isFinite(Number(payload.room_created_at_ms)) && payload.room_created_at_ms > 0) {
+    state.roomCreatedAtMs = Number(payload.room_created_at_ms);
+    const serverNow = Number(payload.server_time_ms);
+    // Servidores antigos podem mandar a criação da sala sem o relógio. Nesse
+    // caso não invente um deslocamento gigante: usa o relógio local.
+    state.serverClockOffsetMs = Number.isFinite(serverNow) && serverNow > 0
+      ? serverNow - Date.now()
+      : 0;
+  }
   startTimer();
 
-  // Eu primeiro, depois os demais
+  // Eu primeiro, depois os demais. O payload do servidor pode chegar sem a
+  // foto (ex.: reconexão); nesse caso mantém a que já está salva localmente.
   const next = new Map();
-  next.set(payload.participant.session_id, payload.participant);
+  const selfPayload = { ...payload.participant };
+  if (!selfPayload.avatar_data && state.avatar) selfPayload.avatar_data = state.avatar;
+  // Recupera a foto do servidor quando este navegador ainda não tem o dado
+  // local (outro dispositivo ou cache limpo). Assim ela continua visível e é
+  // reenviada nas próximas reconexões em vez de depender só do localStorage.
+  if (!state.avatar && typeof selfPayload.avatar_data === 'string' && selfPayload.avatar_data) {
+    const restored = parseAvatar(selfPayload.avatar_data);
+    if (restored) {
+      state.avatar = serializeAvatar(restored);
+      const profile = Storage.get('profile', {});
+      if (!profile.avatar) Storage.set('profile', { ...profile, avatar: restored });
+    }
+  }
+  next.set(selfPayload.session_id, selfPayload);
   payload.participants.forEach(p => {
     if (p.session_id !== state.sessionId) next.set(p.session_id, p);
   });
@@ -1382,7 +1607,10 @@ async function handleJoined(payload) {
 }
 
 function handleParticipantJoined(payload) {
-  state.participants.set(payload.session_id, payload);
+  const previous = state.participants.get(payload.session_id);
+  const participant = previous ? { ...previous, ...payload } : payload;
+  if (!participant.avatar_data && previous?.avatar_data) participant.avatar_data = previous.avatar_data;
+  state.participants.set(payload.session_id, participant);
   if (!state.order.includes(payload.session_id)) state.order.push(payload.session_id);
 
   // Quem já estava na sala NÃO cria uma conexão de saída pro novo participante.
@@ -1426,7 +1654,10 @@ function handleParticipantLeft(payload) {
 function handleParticipantsList(payload) {
   payload.participants.forEach(p => {
     if (p.session_id === state.sessionId) return;
-    state.participants.set(p.session_id, p);
+    const previous = state.participants.get(p.session_id);
+    const participant = previous ? { ...previous, ...p } : p;
+    if (!participant.avatar_data && previous?.avatar_data) participant.avatar_data = previous.avatar_data;
+    state.participants.set(p.session_id, participant);
     if (!state.order.includes(p.session_id)) state.order.push(p.session_id);
   });
   renderAll();
@@ -1446,14 +1677,14 @@ function handleMediaStateChanged(payload) {
   }
   autoAdjustTab(sessionId, before, flagsOf(sessionId));
 
-  // Notificação toast quando alguém inicia/para de compartilhar tela
+  // Notificação toast quando alguém inicia/encerra uma transmissão
   const after = flagsOf(sessionId);
   if (sessionId !== state.sessionId) {
     if (!before.screen && after.screen) {
-      notifyRoom(`${escapeHtml(participant.display_name)} está compartilhando a tela`, 8000, { avatar: participant.avatar_data });
+      notifyRoom(`${escapeHtml(participant.display_name)} iniciou uma transmissão`, 8000, { avatar: participant.avatar_data });
       playNotificationSound('screen.mp3');
     } else if (before.screen && !after.screen) {
-      notifyRoom(`${escapeHtml(participant.display_name)} parou de compartilhar a tela`, 8000, { avatar: participant.avatar_data });
+      notifyRoom(`${escapeHtml(participant.display_name)} encerrou a transmissão`, 8000, { avatar: participant.avatar_data });
       // Só quem está olhando a aba dessa pessoa precisa do aviso sonoro
       if (state.view.sessionId === sessionId) playNotificationSound('live-close.mp3');
     }
@@ -1497,6 +1728,15 @@ function startTimer() {
   refreshStatusText();
 }
 
+function roomElapsedSeconds() {
+  const now = Date.now() + state.serverClockOffsetMs;
+  if (state.roomCreatedAtMs) {
+    return Math.max(0, Math.floor((now - state.roomCreatedAtMs) / 1000));
+  }
+  // Compatibilidade com um servidor antigo que ainda não envia o relógio.
+  return state.joinedAt ? Math.max(0, Math.floor((Date.now() - state.joinedAt) / 1000)) : 0;
+}
+
 function formatClock(totalSeconds) {
   const h = Math.floor(totalSeconds / 3600);
   const m = Math.floor((totalSeconds % 3600) / 60);
@@ -1510,8 +1750,8 @@ function refreshStatusText() {
     elements.statusText.textContent = state.wsReconnectAttempts
       ? `Reconectando... (${state.wsReconnectAttempts})`
       : 'Reconectando...';
-  } else if (state.connection === 'connected' && state.joinedAt) {
-    elements.statusText.textContent = formatClock(Math.floor((Date.now() - state.joinedAt) / 1000));
+  } else if (state.connection === 'connected' && (state.roomCreatedAtMs || state.joinedAt)) {
+    elements.statusText.textContent = formatClock(roomElapsedSeconds());
   } else {
     elements.statusText.textContent = 'Conectando...';
   }
@@ -1741,29 +1981,42 @@ function ensureAudioEl(peer) {
 // Usa Web Audio API (AnalyserNode) para medir o nível de áudio de cada
 // participante remotamente e exibir uma borda verde enquanto fala.
 // A detecção é independente por participante e consome pouca CPU.
-const AUDIO_ACTIVITY_THRESHOLD = 0.02; // amplitude RMS mínima (0 a 1)
+const AUDIO_ACTIVITY_THRESHOLD = 0.015; // amplitude RMS mínima (0 a 1)
 const AUDIO_ACTIVITY_INTERVAL = 250; // ms
 const AUDIO_SILENCE_FRAMES = 3; // medições consecutivas abaixo do threshold
+const AUDIO_ACTIVE_FRAMES = 2; // medições acima do threshold para começar a falar
 let audioActivityTimer = null;
 let audioActivityRenderFrame = 0;
 let audioContextResumed = false;
+let audioResumePending = false;
+let audioUnlockBound = false;
 const audioSilenceCount = new Map(); // sessionId -> medições silenciosas consecutivas
+const audioAttackCount = new Map(); // sessionId -> medições acima do threshold
 const audioActivityBuffers = new Map(); // sessionId -> buffer reutilizado
 
 /** Resume o AudioContext na primeira interação do usuário (exigido por navegadores). */
 function ensureAudioContextRunning() {
-  if (!state.audioCtx) return;
-  if (audioContextResumed) return;
-  if (state.audioCtx.state === 'running') {
+  const ctx = state.audioCtx;
+  if (!ctx) return;
+  // O navegador pode suspender o contexto ao ocultar a aba. Conferir o estado
+  // real (em vez de confiar só no último resume) evita o indicador morrer
+  // depois de voltar para a sala.
+  if (ctx.state === 'running') {
     audioContextResumed = true;
     return;
   }
-  state.audioCtx.resume().then(() => {
-    audioContextResumed = true;
-    Logger.log('AudioContext ativo falante: resumed');
+  audioContextResumed = false;
+  if (ctx.state !== 'suspended' && ctx.state !== 'interrupted') return;
+  if (audioResumePending) return;
+  audioResumePending = true;
+  ctx.resume().then(() => {
+    audioContextResumed = ctx.state === 'running';
+    if (audioContextResumed) Logger.log('AudioContext ativo falante: resumed');
   }).catch(() => {
     // Não marca como resumido: tentará novamente no próximo frame/interação.
     audioContextResumed = false;
+  }).finally(() => {
+    audioResumePending = false;
   });
 }
 
@@ -1773,14 +2026,32 @@ function initAudioMonitor() {
     const Ctx = window.AudioContext || window.webkitAudioContext;
     if (!Ctx) return;
     state.audioCtx = new Ctx();
+    bindAudioUnlock();
   } catch (e) {
     Logger.warn('ÁudioContext não disponível para ativo falante:', e);
   }
 }
 
+/** O navegador só libera o AudioContext após um gesto do usuário. */
+function bindAudioUnlock() {
+  if (audioUnlockBound) return;
+  audioUnlockBound = true;
+  const unlock = () => ensureAudioContextRunning();
+  document.addEventListener('pointerdown', unlock, { passive: true });
+  document.addEventListener('keydown', unlock);
+  document.addEventListener('touchstart', unlock, { passive: true });
+  document.addEventListener('visibilitychange', () => {
+    if (document.hidden) return;
+    ensureAudioContextRunning();
+    updateAudioActivity();
+  });
+}
+
 function startAudioMonitor(sessionId, stream) {
   if (!state.audioCtx || !stream) return;
   stopAudioMonitor(sessionId);
+  audioSilenceCount.delete(sessionId);
+  audioAttackCount.delete(sessionId);
   try {
     const source = state.audioCtx.createMediaStreamSource(stream);
     const analyser = state.audioCtx.createAnalyser();
@@ -1802,6 +2073,7 @@ function stopAudioMonitor(sessionId) {
   }
   state.audioActive.delete(sessionId);
   audioSilenceCount.delete(sessionId);
+  audioAttackCount.delete(sessionId);
   audioActivityBuffers.delete(sessionId);
 }
 
@@ -1863,18 +2135,30 @@ function updateAudioActivity() {
     const silenceCount = audioSilenceCount.get(sessionId) || 0;
 
     if (rms > AUDIO_ACTIVITY_THRESHOLD) {
-      nowActive.add(sessionId);
       audioSilenceCount.delete(sessionId);
+      if (wasActive) {
+        nowActive.add(sessionId);
+        audioAttackCount.delete(sessionId);
+      } else {
+        // Exige dois quadros seguidos: um pico isolado (teclado, porta) não
+        // acende a borda verde.
+        const attack = (audioAttackCount.get(sessionId) || 0) + 1;
+        audioAttackCount.set(sessionId, attack);
+        if (attack >= AUDIO_ACTIVE_FRAMES) nowActive.add(sessionId);
+      }
     } else if (wasActive && silenceCount >= AUDIO_SILENCE_FRAMES) {
       // Já ficou silencioso o suficiente: remove do ativo falante
       audioSilenceCount.delete(sessionId);
+      audioAttackCount.delete(sessionId);
     } else if (wasActive) {
       // Ainda no período de histerese: mantém como ativo por enquanto
       nowActive.add(sessionId);
       audioSilenceCount.set(sessionId, silenceCount + 1);
+      audioAttackCount.delete(sessionId);
     } else {
       // Nunca esteve ativo: garante que não entre por ruído
       audioSilenceCount.set(sessionId, silenceCount + 1);
+      audioAttackCount.delete(sessionId);
     }
   }
 
@@ -2033,14 +2317,16 @@ function updateMediaButtons() {
   elements.toggleCameraBtn?.setAttribute('title', rotuloCamera);
   elements.toggleCameraBtn?.setAttribute('aria-label', rotuloCamera);
   elements.toggleScreenBtn?.setAttribute('aria-pressed', String(state.media.screenShare));
-  const rotuloTela = state.media.screenShare ? 'Parar compartilhamento' : 'Compartilhar tela';
+  const rotuloTela = state.media.screenShare ? 'Parar transmissão' : 'Iniciar transmissão';
   elements.toggleScreenBtn?.setAttribute('title', rotuloTela);
   elements.toggleScreenBtn?.setAttribute('aria-label', rotuloTela);
+  if (elements.switchScreenBtn) {
+    elements.switchScreenBtn.hidden = !state.media.screenShare;
+    elements.switchScreenBtn.disabled = !state.media.screenShare;
+  }
+  updateDeviceButtons();
   elements.toggleDeafenBtn?.setAttribute('aria-pressed', String(state.deafened));
   elements.layoutBtn?.setAttribute('aria-pressed', String(state.view.split));
-  elements.popoutBtn?.setAttribute('aria-pressed', String(!!popout.mode));
-  elements.popoutBtn?.setAttribute('title', popout.mode ? 'Trazer de volta (P)' : 'Janela flutuante (P)');
-  syncPopoutControls();
   syncMediaSession();
 }
 
@@ -2313,58 +2599,56 @@ async function startCamera() {
   }
 }
 
+function screenCaptureOptions() {
+  return {
+    video: { frameRate: { ideal: state.settings.frameRate || 30 } },
+    audio: true,
+    preferCurrentTab: false,
+    selfBrowserSurface: 'exclude',
+    systemAudio: 'include',
+    surfaceSwitching: 'include',
+    monitorTypeSurfaces: 'include'
+  };
+}
+
 async function toggleScreenShare() {
   if (state.media.screenShare) {
-    stopScreenShare();
+    // Parar é destrutivo: pede confirmação no padrão visual do Grape.
+    Modal.open('stop-stream-modal');
   } else {
     await startScreenShare();
   }
 }
 
+function confirmStopScreenShare() {
+  Modal.close('stop-stream-modal');
+  stopScreenShare();
+}
+
 async function startScreenShare() {
   if (!hasScreenShare) {
-    Toast.error(mediaUnavailableMessage('Compartilhamento de tela'));
+    Toast.error(mediaUnavailableMessage('Transmissão de tela'));
     return;
   }
 
   let stream;
   try {
-    stream = await navigator.mediaDevices.getDisplayMedia({
-      video: { frameRate: { ideal: state.settings.frameRate || 30 } },
-      audio: true,
-      preferCurrentTab: false,
-      selfBrowserSurface: 'exclude',
-      systemAudio: 'include',
-      surfaceSwitching: 'include',
-      monitorTypeSurfaces: 'include'
-    });
+    stream = await navigator.mediaDevices.getDisplayMedia(screenCaptureOptions());
   } catch (e) {
     Logger.error('Screen share failed:', e);
     if (e.name !== 'AbortError' && e.name !== 'NotAllowedError') {
-      Toast.error('Não foi possível compartilhar a tela');
+      Toast.error('Não foi possível iniciar a transmissão');
     }
     return;
   }
 
-  // Se já estava compartilhando, encerra o compartilhamento anterior
-  // (track replacement: substitui a trilha de tela em vez de duplicar).
-  if (state.screenStream) {
-    stopScreenShare();
-  }
+  if (state.screenStream) stopScreenShare();
 
   state.screenStream = stream;
   state.media.screenShare = true;
-
-  // Quem compartilha também ouve o som de aviso
   playNotificationSound('screen.mp3');
-
-  // O botão "Parar compartilhamento" do navegador também encerra
   const screenVideoTrack = stream.getVideoTracks()[0];
-  if (screenVideoTrack) {
-    screenVideoTrack.addEventListener('ended', () => {
-      if (state.screenStream === stream) stopScreenShare();
-    });
-  }
+  if (screenVideoTrack) watchScreenTrackEnd(screenVideoTrack, stream);
 
   if (state.view.sessionId === state.sessionId) {
     state.view.tab = 'screen';
@@ -2375,12 +2659,63 @@ async function startScreenShare() {
   syncAllPeers();
   broadcastMediaState();
   renderAll();
-  Toast.success('Compartilhando tela');
+  Toast.success('Transmissão iniciada');
+}
+
+// Troca a janela/tela sem encerrar a transmissão: a nova captura só substitui
+// as faixas depois que o usuário confirma no seletor do navegador.
+async function switchScreenShare() {
+  if (!state.media.screenShare || !hasScreenShare) return;
+
+  let next;
+  try {
+    next = await navigator.mediaDevices.getDisplayMedia(screenCaptureOptions());
+  } catch (e) {
+    Logger.warn('Troca de transmissão cancelada:', e);
+    if (e.name !== 'AbortError' && e.name !== 'NotAllowedError') {
+      Toast.error('Não foi possível trocar a transmissão');
+    }
+    return;
+  }
+
+  const nextVideo = next.getVideoTracks()[0];
+  if (!nextVideo) {
+    next.getTracks().forEach(track => track.stop());
+    Toast.error('A fonte escolhida não tem vídeo');
+    return;
+  }
+
+  const old = state.screenStream;
+  const nextAudio = next.getAudioTracks()[0] || old?.getAudioTracks()[0] || null;
+  const merged = new MediaStream();
+  merged.addTrack(nextVideo);
+  if (nextAudio) merged.addTrack(nextAudio);
+
+  next.getTracks().forEach(track => {
+    if (track !== nextVideo && track !== nextAudio) track.stop();
+  });
+  old?.getTracks().forEach(track => {
+    if (track !== nextVideo && track !== nextAudio) track.stop();
+  });
+
+  state.screenStream = merged;
+  watchScreenTrackEnd(nextVideo, merged);
+  updateMediaButtons();
+  syncAllPeers();
+  renderAll();
+  Toast.success('Transmissão alterada');
+}
+
+function watchScreenTrackEnd(track, owner) {
+  track.addEventListener('ended', () => {
+    if (state.screenStream === owner) stopScreenShare();
+  });
 }
 
 function stopScreenShare() {
   if (!state.screenStream) return;
 
+  Modal.close('stop-stream-modal');
   state.screenStream.getTracks().forEach(track => track.stop());
   state.screenStream = null;
   state.media.screenShare = false;
@@ -2393,7 +2728,7 @@ function stopScreenShare() {
   syncAllPeers();
   broadcastMediaState();
   renderAll();
-  Toast.info('Compartilhamento encerrado');
+  Toast.info('Transmissão encerrada');
 }
 
 async function applyVideoConstraints() {
@@ -2780,9 +3115,6 @@ function selectMultiParticipant(sessionId) {
     multi.pickerOpen = false;
     state.view.grid = false;
     state.view.tab = 'multi';
-
-    // O PiP comum prende um <video>; criar o workspace troca o palco.
-    if (popout.mode === 'video') closePopout();
 
     renderAll();
     Logger.log('Várias telas criado:', multi.participants);
@@ -3279,7 +3611,6 @@ function releaseMultiMedia() {
 function renderMultiHeader() {
   const ids = state.view.multi.participants.filter(id => state.participants.has(id));
   elements.viewingName.textContent = 'Várias telas';
-  if (popout.nameEl) popout.nameEl.textContent = 'Várias telas';
   const sig = ids.map(id => {
     const p = state.participants.get(id);
     return `${id}:${p.display_name || ''}:${(p.avatar_data || '').length}`;
@@ -3405,13 +3736,14 @@ function renderMultiPicker() {
       <button type="button" class="multi-picker-close" data-multi-action="close-picker" aria-label="Fechar">${ICONS.close}</button>
     </div>
     <div class="multi-picker-list">
-      ${items || '<p class="multi-picker-empty">Ninguém mais está compartilhando a tela</p>'}
+      ${items || '<p class="multi-picker-empty">Ninguém mais está transmitindo</p>'}
     </div>`;
 }
 
 function renderAll() {
   renderParticipants();
   renderStage();
+  refreshVisibleMarquees();
 }
 
 function renderStage() {
@@ -3441,7 +3773,7 @@ function renderStage() {
   const participant = state.participants.get(id);
   const view = state.view;
   // Na janela flutuante não há lado a lado: mostra uma coisa por vez
-  const split = view.split && popout.mode !== 'document';
+  const split = view.split;
 
   const grid = !!view.grid && state.participants.size > 0;
 
@@ -3462,8 +3794,7 @@ function renderStage() {
 
   if (grid) {
     elements.viewingName.textContent = 'Todos';
-    if (popout.nameEl) popout.nameEl.textContent = elements.viewingName.textContent;
-    renderGroupAvatar();
+      renderGroupAvatar();
     elements.viewingAvatar.classList.remove('audio-active');
     [elements.viewTabCamera, elements.viewTabScreen].forEach(el => {
       el.setAttribute('aria-selected', 'false');
@@ -3481,8 +3812,7 @@ function renderStage() {
 
   if (!participant) {
     elements.viewingName.textContent = '—';
-    if (popout.nameEl) popout.nameEl.textContent = '—';
-    elements.viewingAvatar.innerHTML = '';
+      elements.viewingAvatar.innerHTML = '';
     elements.viewingAvatar.style.cssText = '';
     elements.viewingAvatar.classList.remove('is-stack');
     groupAvatarSig = '';
@@ -3507,7 +3837,6 @@ function renderStage() {
     elements.viewingAvatar.classList.remove('audio-active');
   }
   elements.viewingName.textContent = (participant.display_name || 'Jogador') + (isSelf ? ' (você)' : '');
-  if (popout.nameEl) popout.nameEl.textContent = elements.viewingName.textContent;
 
   // Abas Vídeo | Tela
   [['camera', elements.viewTabCamera, flags.camera], ['screen', elements.viewTabScreen, flags.screen]].forEach(([kind, el, live]) => {
@@ -3544,7 +3873,7 @@ function renderStage() {
     emptyKey: `scr:${id}:${flags.screen}:${connecting}`,
     emptyHtml: flags.screen
       ? `<div class="spinner-text">Carregando tela...</div>`
-      : `${ICONS.screen.replace('<svg', '<svg class="ic-big"')}<div>Nenhuma tela compartilhada</div>${isSelf ? '<button class="empty-action" data-action="toggle-screen">Compartilhar tela</button>' : ''}`
+      : `${ICONS.screen.replace('<svg', '<svg class="ic-big"')}<div>Nenhuma tela compartilhada</div>${isSelf ? '<button class="empty-action" data-action="toggle-screen">Iniciar transmissão</button>' : ''}`
   });
 
   positionFloatingCamera();
@@ -3867,6 +4196,49 @@ function setupCameraResize() {
   });
 }
 
+// ---- Nome longo: rolagem sem alargar o layout ----------------------------
+const marqueeReducedMotion = window.matchMedia?.('(prefers-reduced-motion: reduce)');
+let marqueeFrame = null;
+
+function setupMarquee(el) {
+  if (!el) return;
+  const existing = el.querySelector(':scope > .marquee-track');
+  if (existing) {
+    const original = el.dataset.marqueeText ?? '';
+    el.textContent = original;
+  }
+  const text = el.textContent;
+  el.dataset.marqueeText = text;
+  el.classList.remove('is-marquee');
+  if (!text.trim() || el.clientWidth < 8) return;
+  if (marqueeReducedMotion?.matches) return;
+  if (el.scrollWidth <= el.clientWidth + 2) return;
+
+  const track = document.createElement('span');
+  track.className = 'marquee-track';
+  track.textContent = text;
+  el.textContent = '';
+  el.appendChild(track);
+  const distance = Math.max(0, track.scrollWidth - el.clientWidth);
+  if (distance < 4) {
+    el.classList.remove('is-marquee');
+    el.textContent = text;
+    return;
+  }
+  el.classList.add('is-marquee');
+  track.style.setProperty('--marquee-distance', `-${distance}px`);
+  track.style.setProperty('--marquee-duration', `${Math.max(11, 6 + distance / 32)}s`);
+}
+
+function refreshVisibleMarquees() {
+  if (marqueeFrame) cancelAnimationFrame(marqueeFrame);
+  marqueeFrame = requestAnimationFrame(() => {
+    marqueeFrame = null;
+    setupMarquee(elements.roomName);
+    document.querySelectorAll('.person-name, .viewing-name, .grid-name').forEach(setupMarquee);
+  });
+}
+
 function renderParticipants() {
   if (!elements.participantsList) return;
 
@@ -3890,7 +4262,7 @@ function renderParticipants() {
       sub = `${ICONS.screen}Tela e câmera`;
       live = true;
     } else if (flags.screen) {
-      sub = `${ICONS.screen}Compartilhando tela`;
+      sub = `${ICONS.screen}Transmitindo`;
       live = true;
     } else if (flags.camera) {
       sub = `${ICONS.camera}Câmera ligada`;
@@ -3934,6 +4306,7 @@ function renderParticipants() {
   }).join('');
 
   renderAdminControls();
+  refreshVisibleMarquees();
 }
 
 // ---- Menu "..." -----------------------------------------------------------
@@ -4129,7 +4502,6 @@ function toggleNotifications() {
   notificationsMuted = !notificationsMuted;
   Storage.set('notificationsMuted', notificationsMuted);
   updateNotifButton();
-  Toast.info(notificationsMuted ? 'Notificações silenciadas' : 'Notificações reativadas');
 }
 
 // Aviso no canto da tela; não aparece quando as notificações estão silenciadas
@@ -4248,241 +4620,7 @@ function appendChatMessage(data) {
   }
 }
 
-// ============================================
-// Janela separada (nativa do sistema)
-// ============================================
-// 1) Document Picture-in-Picture (Chrome/Edge 116+): uma janela de verdade do
-//    sistema, sempre por cima, onde cabem vídeo, tela e os botões de mute.
-// 2) Picture-in-Picture comum (Safari, Firefox): janela nativa só com o vídeo
-//    visível; o mute fica pelos controles de mídia do navegador.
-function popoutSupported() {
-  return 'documentPictureInPicture' in window || !!document.pictureInPictureEnabled;
-}
-
-function togglePopout() {
-  if (popout.mode) closePopout();
-  else openPopout();
-}
-
-async function openPopout() {
-  if (popout.mode) return;
-  closeMultiFocus({ immediate: true });
-  if (!state.view.sessionId) {
-    Toast.info('Selecione uma pessoa');
-    return;
-  }
-
-  if ('documentPictureInPicture' in window) {
-    try {
-      await openDocumentPopout();
-      return;
-    } catch (e) {
-      Logger.warn('Document PiP failed, falling back:', e);
-    }
-  }
-  await openVideoPopout();
-}
-
-async function openDocumentPopout() {
-  const win = await window.documentPictureInPicture.requestWindow({ width: 560, height: 400 });
-
-  // A janela nasce vazia: leva junto os estilos da página
-  // (as regras vão inline; folhas de outra origem, como a fonte, entram por link absoluto)
-  [...document.styleSheets].forEach(sheet => {
-    try {
-      const style = win.document.createElement('style');
-      style.textContent = [...sheet.cssRules].map(rule => rule.cssText).join('\n');
-      win.document.head.appendChild(style);
-    } catch (e) {
-      if (!sheet.href) return;
-      const link = win.document.createElement('link');
-      link.rel = 'stylesheet';
-      link.href = sheet.href;
-      win.document.head.appendChild(link);
-    }
-  });
-  win.document.documentElement.lang = document.documentElement.lang;
-  win.document.title = state.roomName;
-
-  const host = win.document.createElement('div');
-  host.className = 'room pip-room';
-
-  const bar = win.document.createElement('div');
-  bar.className = 'pip-bar';
-
-  const name = win.document.createElement('span');
-  name.className = 'pip-name';
-  name.textContent = elements.viewingName.textContent;
-
-  const views = win.document.createElement('div');
-  views.className = 'pip-views';
-  const controls = {};
-  [['camera', 'Vídeo'], ['screen', 'Tela']].forEach(([view, label]) => {
-    const b = win.document.createElement('button');
-    b.type = 'button';
-    b.className = 'pip-view';
-    b.textContent = label;
-    b.dataset.view = view;
-    b.addEventListener('click', () => setPopoutView(view));
-    views.appendChild(b);
-  });
-
-  const buttons = win.document.createElement('div');
-  buttons.className = 'pip-buttons';
-  [
-    [elements.toggleMicBtn, toggleMicrophone],
-    [elements.toggleDeafenBtn, toggleDeafen]
-  ].forEach(([source, handler]) => {
-    const clone = source.cloneNode(true);
-    clone.classList.add('pip-btn');
-    clone.addEventListener('click', handler);
-    buttons.appendChild(clone);
-    controls[source.id] = { clone, source };
-  });
-
-  const back = win.document.createElement('button');
-  back.type = 'button';
-  back.className = 'pip-btn pip-back';
-  back.title = 'Fechar';
-  back.setAttribute('aria-label', 'Fechar janela');
-  back.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>';
-  back.addEventListener('click', closePopout);
-  buttons.appendChild(back);
-
-  bar.append(name, views, buttons);
-  host.append(elements.stage, bar); // o palco muda de janela; a barra só aparece com o mouse em cima
-  win.document.body.appendChild(host);
-
-  popout.mode = 'document';
-  popout.win = win;
-  popout.host = host;
-  popout.controls = controls;
-  popout.nameEl = name;
-  popout.views = views;
-
-  win.addEventListener('keydown', handleKeyboardShortcuts);
-  win.addEventListener('click', unlockMedia);
-  win.addEventListener('pagehide', () => closePopout({ fromWindow: true }));
-
-  elements.stageCard.classList.add('is-detached');
-  elements.stageDetached.hidden = false;
-  closePersonMenu();
-  renderStage();
-  refreshStageMedia();
-  updateMediaButtons();
-}
-
-async function openVideoPopout() {
-  // Na aba Várias telas, a tela em foco é a candidata natural ao PiP.
-  let candidates;
-  if (isMultiActive()) {
-    const focusId = state.view.multi.focus;
-    candidates = [...multiTiles.entries()]
-      .sort(([a], [b]) => (a === focusId ? -1 : b === focusId ? 1 : 0))
-      .map(([, tile]) => tile);
-  } else {
-    const panes = elements.panes;
-    candidates = state.view.tab === 'screen' ? [panes.screen, panes.camera] : [panes.camera, panes.screen];
-  }
-  const target = candidates.find(p => p.video.srcObject && p.video.readyState >= 1);
-  if (!target || !document.pictureInPictureEnabled) {
-    Toast.warning('Nenhum vídeo para abrir na janela flutuante');
-    return;
-  }
-
-  try {
-    await target.video.requestPictureInPicture();
-  } catch (e) {
-    Logger.warn('Video PiP failed:', e);
-    Toast.error('Não foi possível abrir a janela flutuante');
-    return;
-  }
-
-  popout.mode = 'video';
-  popout.video = target.video;
-  target.video.addEventListener('leavepictureinpicture', () => {
-    popout.mode = null;
-    popout.video = null;
-    updateMediaButtons();
-  }, { once: true });
-  updateMediaButtons();
-}
-
-function closePopout({ fromWindow = false } = {}) {
-  if (!popout.mode) return;
-
-  if (popout.mode === 'video') {
-    if (document.pictureInPictureElement) document.exitPictureInPicture().catch(() => {});
-    popout.mode = null;
-    popout.video = null;
-    updateMediaButtons();
-    return;
-  }
-
-  // Devolve o palco para a página principal
-  const win = popout.win;
-  popout.mode = null;
-  popout.win = null;
-  popout.host = null;
-  popout.controls = {};
-  popout.nameEl = null;
-  popout.views = null;
-
-  elements.stageCard.insertBefore(elements.stage, elements.stageDetached);
-  elements.stageCard.classList.remove('is-detached');
-  elements.stageDetached.hidden = true;
-
-  if (!fromWindow && win && !win.closed) win.close();
-
-  renderStage();
-  refreshStageMedia();
-  updateMediaButtons();
-}
-
-// Trocar um <video> de documento pode pausá-lo
-function refreshStageMedia() {
-  const videos = [
-    elements.panes.camera.video,
-    elements.panes.screen.video,
-    ...Array.from(multiTiles.values(), tile => tile.video),
-    multiFocus?.video
-  ];
-  videos.forEach(video => {
-    if (video?.srcObject) playMedia(video);
-  });
-}
-
-function setPopoutView(view) {
-  state.view.grid = false;
-  // Os botões Vídeo/Tela da janela flutuante são do modo individual. Sair da
-  // aba não fecha o workspace Várias telas: a seleção continua guardada.
-  if (isMultiActive()) state.view.tab = multiUnderlyingTab();
-  if (view === 'split') {
-    state.view.split = true;
-  } else {
-    state.view.split = false;
-    const id = state.view.sessionId;
-    state.view.tab = view;
-    if (id) state.view.tabPref.set(id, view);
-  }
-  Storage.set('roomView', { split: state.view.split });
-  updateMediaButtons();
-  renderStage();
-}
-
-// Mantém os botões da janela separada iguais aos da página
-function syncPopoutControls() {
-  if (popout.mode !== 'document') return;
-  Object.values(popout.controls).forEach(({ clone, source }) => {
-    clone.setAttribute('aria-pressed', source.getAttribute('aria-pressed'));
-  });
-  const current = activeTab() === 'multi' ? null : (state.view.split ? 'split' : state.view.tab);
-  popout.views?.querySelectorAll('.pip-view').forEach(b => {
-    b.setAttribute('aria-pressed', String(b.dataset.view === current));
-  });
-}
-
-// Controles de mídia do navegador (usados também pelo PiP comum)
+// Controles de mídia do navegador
 function syncMediaSession() {
   if (!('mediaSession' in navigator)) return;
   try {
@@ -4544,7 +4682,6 @@ function leaveRoom() {
 }
 
 function cleanup() {
-  closePopout();
   destroyMultiWorkspace();
 
   stopAudioActivityLoop();

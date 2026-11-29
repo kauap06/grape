@@ -13,7 +13,10 @@
 # 127.0.0.1 e sao acessados por este proxy. GRAPE_HOST_IP entra como nome do
 # site para o certificado cobrir tambem um IP publico encaminhado no roteador.
 https://{$GRAPE_HOST_IP:localhost}:8443, https://{$RADMIN_IP:127.0.0.1}:8443, https://localhost:8443 {
-	tls internal
+	# Certificado exclusivo deste host, assinado pela CA de emissão do
+	# Grape (a chave privada da raiz não fica no aplicativo). O start-host
+	# passa os arquivos por variável de ambiente.
+	tls "{$GRAPE_TLS_CERT}" "{$GRAPE_TLS_KEY}"
 	log
 
 	# Cabecalhos de seguranca + remove a versao do servidor

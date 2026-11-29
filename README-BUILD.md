@@ -93,7 +93,7 @@ instalador) é regenerado a partir do CA local desta máquina na primeira execu�
 ## 5. Executável único (self-extracting)
 
 ```powershell
-powershell -NoProfile -ExecutionPolicy Bypass -File build\pack-single.ps1 -Version 1.0.7
+powershell -NoProfile -ExecutionPolicy Bypass -File build\pack-single.ps1 -Version 1.0.8
 ```
 
 Saída: `dist\Grape.exe` (aprox. 436 MB) e `dist\Grape.txt` com versão, tamanho e SHA-256.
@@ -145,15 +145,32 @@ botão de instalar certificado quando necessário. Não abre navegador externo n
 
 ## 7. Certificado local (CA)
 
-O Caddy usa um CA local em `%APPDATA%\Caddy\pki\authorities\local\root.crt`. O shell
-verifica se o certificado está confiável no usuário ou na máquina e, na primeira execução,
-mostra o diálogo **Confiar no certificado local do Grape?**.
+O Grape usa uma autoridade de certificação compartilhada, não mais a CA interna do
+Caddy. A raiz pública fica em `deploy\ca\trust\grape-root.crt`; a chave privada da
+raiz fica fora do projeto (`%USERPROFILE%\.grape-ca\private\grape-root-2026.key`).
+Cada host gera na inicialização um certificado próprio, assinado pela CA de emissão
+(`grape-issuing.pfx`), com SANs para localhost, nome da máquina, loopback, Radmin e
+todos os IPs ativos. O Caddy recebe esse certificado por `GRAPE_TLS_CERT` e
+`GRAPE_TLS_KEY`.
+
+O shell verifica se a raiz está confiável no usuário ou na máquina e, na primeira
+execução, mostra o diálogo **Confiar no certificado do Grape?**.
 
 - **Instalar certificado** executa `deploy\ca\dist\install-ca.bat /silent` (sem
-  administrador) e instala no repositório do usuário atual.
+  administrador) e instala a raiz no repositório do usuário atual. A mesma raiz vale
+  para qualquer host do Grape.
 - **Agora não** salva a recusa e deixa o botão **Instalar certificado** na barra de título.
 - O Windows pode exibir sua própria confirmação de segurança; isso é esperado.
 - Resultado em `HKCU\Software\Grape\Launcher`.
+
+Para convidados, envie somente o instalador da raiz (`install-ca.bat`) ou o link
+`/ca.crt`; nunca envie o pacote completo do host, que contém o PFX da CA de emissão.
+O host precisa do PFX para assinar o próprio certificado; o convidado não.
+
+Se os arquivos da CA compartilhada não existirem em uma instalação antiga, o
+`start-host.bat` usa `deploy\Caddyfile.internal` e a CA interna do Caddy como
+compatibilidade. O launcher também cai nesse modo se não conseguir gerar o
+certificado do host.
 
 Para testar o primeiro uso novamente:
 

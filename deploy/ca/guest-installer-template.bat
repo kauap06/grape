@@ -26,6 +26,7 @@ if not "%GRAPE_CA_B64:@=%"=="%GRAPE_CA_B64%" (
 )
 
 echo Instalando o certificado HTTPS do Grape neste PC ^(sem administrador^)...
+echo Se o Windows abrir o "Aviso de Seguranca", clique em Sim para confiar na raiz do Grape.
 
 REM Remonta o certificado a partir do base64 embutido
 > "%TMP_PEM%" echo -----BEGIN CERTIFICATE-----

@@ -51,6 +51,14 @@ class Participant
             // para ele sobreviver a saída/reentrada na sala.
             $metadata = array_merge($existing?->metadata ?? [], $metadata);
 
+            // Reentrada/reconexão pode chegar sem avatar (foto grande enviada
+            // depois, cache limpo ou aba recarregada). Nesse caso o registro
+            // existente continua sendo a fonte da foto; nunca troque a imagem
+            // salva por vazio só porque o join veio sem ela.
+            $avatarData = (is_string($avatarData) && $avatarData !== '')
+                ? $avatarData
+                : ($existing?->avatarData ?? null);
+
             // Já está ativo: só atualiza os dados
             if ($existing && $existing->isActive) {
                 $existing->update([

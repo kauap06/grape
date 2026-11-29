@@ -24,15 +24,15 @@ using Microsoft.Win32;
 [assembly: AssemblyProduct("Grape")]
 [assembly: AssemblyCompany("Grape")]
 [assembly: AssemblyCopyright("Grape")]
-[assembly: AssemblyVersion("1.0.7.0")]
-[assembly: AssemblyFileVersion("1.0.7.0")]
-[assembly: AssemblyInformationalVersion("1.0.7")]
+[assembly: AssemblyVersion("1.0.8.0")]
+[assembly: AssemblyFileVersion("1.0.8.0")]
+[assembly: AssemblyInformationalVersion("1.0.8")]
 
 namespace Grape.Launcher
 {
     internal static class AppInfo
     {
-        public const string Version = "1.0.7";
+        public const string Version = "1.0.8";
         public const string Title = "Grape";
         public const string LocalUrl = "https://localhost:8443/";
     }
@@ -285,6 +285,7 @@ namespace Grape.Launcher
             error = null;
             X509Certificate2 root = null;
             X509Certificate2 intermediate = null;
+            X509Certificate2 issuing = null;
             try
             {
                 byte[] rootDer = ReadDer(caPath);
@@ -305,6 +306,20 @@ namespace Grape.Launcher
                 }
                 catch { intermediate = null; }
 
+                // O certificado do host e assinado pela CA de emissao do Grape,
+                // nao pela intermediaria do Caddy. Sem ela no ExtraStore a
+                // cadeia fica parcial e o launcher recusaria o proprio HTTPS.
+                try
+                {
+                    string issuingPath = Path.Combine(Path.GetDirectoryName(caPath), "grape-issuing.crt");
+                    if (File.Exists(issuingPath))
+                    {
+                        byte[] issuingDer = ReadDer(issuingPath);
+                        if (issuingDer != null) issuing = new X509Certificate2(issuingDer);
+                    }
+                }
+                catch { issuing = null; }
+
                 bool anchored = false;
                 using (X509Chain chain = new X509Chain())
                 {
@@ -312,6 +327,7 @@ namespace Grape.Launcher
                     chain.ChainPolicy.VerificationFlags = X509VerificationFlags.AllowUnknownCertificateAuthority;
                     chain.ChainPolicy.ExtraStore.Add(root);
                     if (intermediate != null) chain.ChainPolicy.ExtraStore.Add(intermediate);
+                    if (issuing != null) chain.ChainPolicy.ExtraStore.Add(issuing);
                     chain.Build(leaf);
                     foreach (X509ChainElement element in chain.ChainElements)
                     {
@@ -344,6 +360,7 @@ namespace Grape.Launcher
             }
             finally
             {
+                if (issuing != null) issuing.Dispose();
                 if (intermediate != null) intermediate.Dispose();
                 if (root != null) root.Dispose();
             }
@@ -628,6 +645,228 @@ namespace Grape.Launcher
         }
     }
 
+    /// <summary>
+    /// Gera o certificado TLS exclusivo deste host, assinado pela autoridade
+    /// de emissão do Grape. A chave privada da raiz não fica no aplicativo;
+    /// só a chave da CA de emissão (protegida por senha no PFX) e o certificado
+    /// público da raiz viajam com o instalador. Assim qualquer host do Grape
+    /// recebe um certificado próprio, mas todos os convidados confiam na mesma
+    /// raiz instalada uma única vez.
+    /// </summary>
+    internal static class HostCertificate
+    {
+        private const string PfxPassword = "GrapeHostIssuing2026";
+
+        public static bool Ensure(LauncherContext context, out string error)
+        {
+            error = null;
+            try
+            {
+                if (!File.Exists(context.TrustRootPath))
+                {
+                    error = "A raiz do Grape não foi encontrada em " + context.TrustRootPath + ".";
+                    return false;
+                }
+                if (!File.Exists(context.IssuingPfxPath))
+                {
+                    error = "A CA de emissão do Grape não foi encontrada em " + context.IssuingPfxPath + ".";
+                    return false;
+                }
+
+                List<string> dnsNames = new List<string>();
+                List<IPAddress> addresses = new List<IPAddress>();
+                AddDns(dnsNames, "localhost");
+                AddDns(dnsNames, Environment.MachineName);
+                try { AddDns(dnsNames, Dns.GetHostName()); } catch { }
+                AddAddress(addresses, IPAddress.Loopback);
+                AddAddress(addresses, IPAddress.IPv6Loopback);
+                if (!String.IsNullOrEmpty(context.RadminIp))
+                {
+                    IPAddress radmin;
+                    if (IPAddress.TryParse(context.RadminIp, out radmin)) AddAddress(addresses, radmin);
+                }
+                try
+                {
+                    foreach (NetworkInterface nic in NetworkInterface.GetAllNetworkInterfaces())
+                    {
+                        if (nic.OperationalStatus != OperationalStatus.Up) continue;
+                        foreach (UnicastIPAddressInformation info in nic.GetIPProperties().UnicastAddresses)
+                        {
+                            if (info.Address == null) continue;
+                            if (info.Address.AddressFamily != AddressFamily.InterNetwork &&
+                                info.Address.AddressFamily != AddressFamily.InterNetworkV6) continue;
+                            AddAddress(addresses, info.Address);
+                        }
+                    }
+                }
+                catch (Exception ex) { Log.Exception("Could not enumerate local addresses for TLS", ex); }
+
+                X509Certificate2 issuer = null;
+                try
+                {
+                    issuer = new X509Certificate2(File.ReadAllBytes(context.IssuingPfxPath), PfxPassword,
+                        X509KeyStorageFlags.Exportable);
+                    if (!issuer.HasPrivateKey)
+                    {
+                        error = "A CA de emissão do Grape não tem chave privada utilizável.";
+                        return false;
+                    }
+
+                    using (RSACryptoServiceProvider rsa = new RSACryptoServiceProvider(2048))
+                    {
+                        // O CSP do .NET Framework pode manter 1024 bits se apenas
+                        // KeySize for atribuído depois; o construtor garante 2048.
+                        rsa.PersistKeyInCsp = false;
+                        CertificateRequest request = new CertificateRequest(
+                            "CN=Grape Host", rsa, HashAlgorithmName.SHA256, RSASignaturePadding.Pkcs1);
+                        request.CertificateExtensions.Add(new X509BasicConstraintsExtension(false, false, 0, true));
+                        request.CertificateExtensions.Add(new X509KeyUsageExtension(
+                            X509KeyUsageFlags.DigitalSignature | X509KeyUsageFlags.KeyEncipherment, true));
+                        OidCollection usages = new OidCollection();
+                        usages.Add(new Oid("1.3.6.1.5.5.7.3.1")); // serverAuth
+                        request.CertificateExtensions.Add(new X509EnhancedKeyUsageExtension(usages, false));
+
+                        SubjectAlternativeNameBuilder san = new SubjectAlternativeNameBuilder();
+                        foreach (string name in dnsNames) san.AddDnsName(name);
+                        foreach (IPAddress address in addresses) san.AddIpAddress(address);
+                        request.CertificateExtensions.Add(san.Build());
+
+                        byte[] serial = new byte[16];
+                        using (RNGCryptoServiceProvider rng = new RNGCryptoServiceProvider()) rng.GetBytes(serial);
+                        serial[0] = (byte)(serial[0] & 0x7F);
+                        bool nonZero = false;
+                        foreach (byte b in serial) if (b != 0) { nonZero = true; break; }
+                        if (!nonZero) serial[serial.Length - 1] = 1;
+
+                        DateTimeOffset notBefore = DateTimeOffset.Now.AddMinutes(-5);
+                        DateTimeOffset notAfter = DateTimeOffset.Now.AddDays(397);
+                        using (X509Certificate2 leaf = request.Create(issuer, notBefore, notAfter, serial))
+                        {
+                            string leafPem = ToPem(leaf.Export(X509ContentType.Cert), "CERTIFICATE");
+                            string issuerPem = ToPem(issuer.Export(X509ContentType.Cert), "CERTIFICATE");
+                            string keyPem = ToPem(EncodeRsaPrivateKey(rsa.ExportParameters(true)), "RSA PRIVATE KEY");
+
+                            Directory.CreateDirectory(Path.GetDirectoryName(context.TlsCertPath));
+                            WriteAtomic(context.TlsCertPath, leafPem + issuerPem);
+                            WriteAtomic(context.TlsKeyPath, keyPem);
+                        }
+                    }
+                    Log.Write("Host TLS certificate generated: " + context.TlsCertPath + " / " + context.TlsKeyPath +
+                        " / SANs=" + dnsNames.Count + " DNS + " + addresses.Count + " IP");
+                    return true;
+                }
+                finally
+                {
+                    if (issuer != null) issuer.Dispose();
+                }
+            }
+            catch (Exception ex)
+            {
+                error = ex.Message;
+                Log.Exception("Could not generate host TLS certificate", ex);
+                return false;
+            }
+        }
+
+        private static void AddDns(List<string> list, string value)
+        {
+            if (String.IsNullOrEmpty(value)) return;
+            if (!list.Contains(value)) list.Add(value);
+        }
+
+        private static void AddAddress(List<IPAddress> list, IPAddress value)
+        {
+            if (value == null) return;
+            foreach (IPAddress existing in list)
+            {
+                if (existing.Equals(value)) return;
+            }
+            list.Add(value);
+        }
+
+        private static void WriteAtomic(string path, string text)
+        {
+            string temp = path + "." + Guid.NewGuid().ToString("N") + ".tmp";
+            File.WriteAllText(temp, text, new UTF8Encoding(false));
+            if (File.Exists(path)) File.Delete(path);
+            File.Move(temp, path);
+        }
+
+        private static string ToPem(byte[] der, string label)
+        {
+            string base64 = Convert.ToBase64String(der, Base64FormattingOptions.InsertLineBreaks);
+            return "-----BEGIN " + label + "-----\r\n" + base64 + "\r\n-----END " + label + "-----\r\n";
+        }
+
+        // PKCS#1 RSAPrivateKey, que o Caddy/Go aceita em PEM.
+        private static byte[] EncodeRsaPrivateKey(RSAParameters parameters)
+        {
+            List<byte[]> parts = new List<byte[]>();
+            parts.Add(DerInteger(new byte[] { 0 }));
+            parts.Add(DerInteger(parameters.Modulus));
+            parts.Add(DerInteger(parameters.Exponent));
+            parts.Add(DerInteger(parameters.D));
+            parts.Add(DerInteger(parameters.P));
+            parts.Add(DerInteger(parameters.Q));
+            parts.Add(DerInteger(parameters.DP));
+            parts.Add(DerInteger(parameters.DQ));
+            parts.Add(DerInteger(parameters.InverseQ));
+            return DerSequence(parts.ToArray());
+        }
+
+        private static byte[] DerInteger(byte[] value)
+        {
+            int start = 0;
+            while (start < value.Length - 1 && value[start] == 0) start++;
+            int length = value.Length - start;
+            bool addZero = length > 0 && (value[start] & 0x80) != 0;
+            byte[] body = new byte[length + (addZero ? 1 : 0)];
+            int offset = addZero ? 1 : 0;
+            Array.Copy(value, start, body, offset, length);
+            return DerTlv(0x02, body);
+        }
+
+        private static byte[] DerSequence(byte[][] items)
+        {
+            int total = 0;
+            foreach (byte[] item in items) total += item.Length;
+            byte[] body = new byte[total];
+            int offset = 0;
+            foreach (byte[] item in items)
+            {
+                Array.Copy(item, 0, body, offset, item.Length);
+                offset += item.Length;
+            }
+            return DerTlv(0x30, body);
+        }
+
+        private static byte[] DerTlv(byte tag, byte[] body)
+        {
+            byte[] length = DerLength(body.Length);
+            byte[] result = new byte[1 + length.Length + body.Length];
+            result[0] = tag;
+            Array.Copy(length, 0, result, 1, length.Length);
+            Array.Copy(body, 0, result, 1 + length.Length, body.Length);
+            return result;
+        }
+
+        private static byte[] DerLength(int length)
+        {
+            if (length < 0x80) return new byte[] { (byte)length };
+            int bytes = 0;
+            int copy = length;
+            while (copy > 0) { bytes++; copy >>= 8; }
+            byte[] result = new byte[bytes + 1];
+            result[0] = (byte)(0x80 | bytes);
+            for (int i = bytes; i >= 1; i--)
+            {
+                result[i] = (byte)(length & 0xFF);
+                length >>= 8;
+            }
+            return result;
+        }
+    }
+
     internal sealed class RunResult
     {
         public int ExitCode;
@@ -904,8 +1143,13 @@ namespace Grape.Launcher
         public readonly string DistInstallerPath;
         public readonly string DeployInstallerPath;
         public readonly string CaddyRootPath;
+        public readonly string TrustRootPath;
+        public readonly string IssuingPfxPath;
+        public readonly string TlsCertPath;
+        public readonly string TlsKeyPath;
 
         public bool HttpsReady;
+        public bool SharedTlsEnabled;
         public StartupStatus LastStatus;
         public bool CertificateKnown;
         public bool CertificateInstalled;
@@ -927,6 +1171,10 @@ namespace Grape.Launcher
             MakeGuestInstallerPath = Path.Combine(root, "deploy", "ca", "make-guest-installer.bat");
             DistInstallerPath = Path.Combine(root, "deploy", "ca", "dist", "install-ca.bat");
             DeployInstallerPath = Path.Combine(root, "deploy", "ca", "install-ca.bat");
+            TrustRootPath = Path.Combine(root, "deploy", "ca", "trust", "grape-root.crt");
+            IssuingPfxPath = Path.Combine(root, "deploy", "ca", "trust", "grape-issuing.pfx");
+            TlsCertPath = Path.Combine(root, "data", "tls", "host.crt");
+            TlsKeyPath = Path.Combine(root, "data", "tls", "host.key");
             string appData = Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData);
             CaddyRootPath = Path.Combine(appData, "Caddy", "pki", "authorities", "local", "root.crt");
         }
@@ -1013,6 +1261,16 @@ namespace Grape.Launcher
                 ResetStopState();
             }
             PrepareCertificateCache();
+
+            string tlsError;
+            SharedTlsEnabled = HostCertificate.Ensure(this, out tlsError);
+            if (!SharedTlsEnabled)
+            {
+                // Instalações antigas ou arquivos ausentes continuam abrindo com
+                // o TLS interno do Caddy; nesse modo o instalador volta ao
+                // comportamento antigo em vez de quebrar a hospedagem.
+                Log.Write("Shared Grape TLS unavailable; falling back to Caddy internal TLS. " + tlsError);
+            }
 
             LaunchUtc = DateTime.UtcNow;
             string statusPath = Path.Combine(LogsDir, "startup-status.txt");
@@ -1420,19 +1678,25 @@ namespace Grape.Launcher
         private bool EnsureGuestInstaller(out string error)
         {
             error = null;
-            if (!WaitForFile(CaddyRootPath, TimeSpan.FromSeconds(15)))
+            if (!WaitForFile(ResolveCaPath() ?? CaddyRootPath, TimeSpan.FromSeconds(15)))
             {
                 error = "O Caddy não gerou a autoridade certificadora local em " + CaddyRootPath + ".";
+                return false;
+            }
+            string caPath = ResolveCaPath();
+            if (caPath == null)
+            {
+                error = "A autoridade certificadora do Grape não foi encontrada.";
                 return false;
             }
             try
             {
                 Directory.CreateDirectory(Path.GetDirectoryName(DistInstallerPath));
-                File.Copy(CaddyRootPath, Path.Combine(Path.GetDirectoryName(DistInstallerPath), "caddy-root.crt"), true);
+                File.Copy(caPath, Path.Combine(Path.GetDirectoryName(DistInstallerPath), "caddy-root.crt"), true);
             }
-            catch (Exception ex) { Log.Exception("Could not copy Caddy root certificate", ex); }
+            catch (Exception ex) { Log.Exception("Could not copy root certificate", ex); }
 
-            if (CertTool.InstallerMatchesCa(DistInstallerPath, CaddyRootPath)) return true;
+            if (CertTool.InstallerMatchesCa(DistInstallerPath, caPath)) return true;
 
             string directError;
             if (TryGenerateGuestInstaller(out directError)) return true;
@@ -1444,7 +1708,7 @@ namespace Grape.Launcher
                 env["GRAPE_HEADLESS"] = "1";
                 RunResult run = HiddenRunner.Run(MakeGuestInstallerPath, String.Empty, Root,
                     TimeSpan.FromSeconds(45), env, "make-guest-installer", true);
-                if (!run.TimedOut && CertTool.InstallerMatchesCa(DistInstallerPath, CaddyRootPath)) return true;
+                if (!run.TimedOut && CertTool.InstallerMatchesCa(DistInstallerPath, caPath)) return true;
                 Log.Write("make-guest-installer fallback exit=" + run.ExitCode + " timedOut=" + run.TimedOut);
             }
             error = "Não foi possível gerar deploy\\ca\\dist\\install-ca.bat para convidados. " + directError;
@@ -1458,7 +1722,9 @@ namespace Grape.Launcher
             {
                 string templatePath = Path.Combine(Root, "deploy", "ca", "guest-installer-template.bat");
                 if (!File.Exists(templatePath)) { error = "O modelo do instalador de convidados não existe."; return false; }
-                byte[] der = CertTool.ReadDer(CaddyRootPath);
+                string caPath = ResolveCaPath();
+                if (caPath == null) { error = "A autoridade certificadora do Grape não foi encontrada."; return false; }
+                byte[] der = CertTool.ReadDer(caPath);
                 if (der == null || der.Length < 100) { error = "O certificado da CA local não pôde ser lido."; return false; }
                 string template = File.ReadAllText(templatePath);
                 if (template.IndexOf("@CERT_BASE64@", StringComparison.Ordinal) < 0)
@@ -1470,7 +1736,7 @@ namespace Grape.Launcher
                 Directory.CreateDirectory(Path.GetDirectoryName(DistInstallerPath));
                 string temp = DistInstallerPath + ".tmp";
                 File.WriteAllText(temp, script, new UTF8Encoding(false));
-                if (!CertTool.InstallerMatchesCa(temp, CaddyRootPath))
+                if (!CertTool.InstallerMatchesCa(temp, caPath))
                 {
                     try { File.Delete(temp); } catch { }
                     error = "O instalador de convidados gerado não corresponde à CA atual.";
@@ -1478,7 +1744,7 @@ namespace Grape.Launcher
                 }
                 if (File.Exists(DistInstallerPath)) File.Delete(DistInstallerPath);
                 File.Move(temp, DistInstallerPath);
-                Log.Write("Guest installer generated directly from " + CaddyRootPath);
+                Log.Write("Guest installer generated directly from " + caPath);
                 return true;
             }
             catch (Exception ex)
@@ -1502,6 +1768,12 @@ namespace Grape.Launcher
             psi.RedirectStandardError = true;
             psi.EnvironmentVariables["GRAPE_HEADLESS"] = "1";
             psi.EnvironmentVariables["GRAPE_LAUNCHER"] = "1";
+            if (SharedTlsEnabled && File.Exists(TlsCertPath) && File.Exists(TlsKeyPath))
+            {
+                psi.EnvironmentVariables["GRAPE_TLS_CERT"] = TlsCertPath;
+                psi.EnvironmentVariables["GRAPE_TLS_KEY"] = TlsKeyPath;
+                psi.EnvironmentVariables["GRAPE_TRUST_ROOT"] = TrustRootPath;
+            }
 
             Process process = new Process();
             process.StartInfo = psi;
@@ -1530,16 +1802,17 @@ namespace Grape.Launcher
         private void EnsureGuestInstaller()
         {
             if (_stopRequested) return;
-            if (!WaitForFile(CaddyRootPath, TimeSpan.FromSeconds(45)))
+            string caPath = ResolveCaPath();
+            if (caPath == null || !WaitForFile(caPath, TimeSpan.FromSeconds(45)))
             {
-                Log.Write("Caddy root certificate not found at " + CaddyRootPath);
+                Log.Write("Grape root certificate not found at " + (caPath ?? TrustRootPath));
                 return;
             }
 
             bool fresh = WaitForFreshFile(DistInstallerPath, TimeSpan.FromSeconds(30), LaunchUtc.AddSeconds(-3));
-            if (fresh && CertTool.InstallerMatchesCa(DistInstallerPath, CaddyRootPath))
+            if (fresh && CertTool.InstallerMatchesCa(DistInstallerPath, caPath))
             {
-                Log.Write("Guest CA installer already matches the live Caddy CA.");
+                Log.Write("Guest CA installer already matches the live Grape CA.");
                 return;
             }
 
@@ -1583,8 +1856,10 @@ namespace Grape.Launcher
 
         public string ResolveCaPath()
         {
-            // A CA que assina o HTTPS ao vivo é sempre a do Caddy deste usuário.
-            // Não usamos uma cópia antiga em deploy\ca como se fosse a CA atual.
+            // No modo compartilhado, a raiz é a mesma em todos os PCs do Grape.
+            // Se a geração do certificado do host falhou, mantém o TLS interno
+            // antigo e usa a CA do Caddy para não deixar a página sem confiança.
+            if (SharedTlsEnabled && File.Exists(TrustRootPath)) return TrustRootPath;
             return File.Exists(CaddyRootPath) ? CaddyRootPath : null;
         }
 
@@ -1681,7 +1956,9 @@ namespace Grape.Launcher
                 }
 
                 string arguments = "-user -addstore Root \"" + caPath + "\"";
-                RunResult run = HiddenRunner.Run(certutil, arguments, Root, TimeSpan.FromSeconds(30), null, "certutil-ca", true);
+                // O Windows mostra um aviso de seguranca que precisa ser aceito; 30s
+                // era pouco e fazia a primeira instalacao falhar em PCs mais lentos.
+                RunResult run = HiddenRunner.Run(certutil, arguments, Root, TimeSpan.FromSeconds(120), null, "certutil-ca", true);
                 result.ExitCode = run.ExitCode;
                 result.TimedOut = run.TimedOut;
                 result.Output = run.Output;

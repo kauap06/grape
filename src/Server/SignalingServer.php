@@ -305,6 +305,10 @@ class SignalingServer implements MessageComponentInterface
                 'is_host' => $isHost,
                 'creator_session_id' => $room->creatorSessionId,
                 'is_locked' => $room->isLocked,
+                // Referência única da sala para o cronômetro: todos os clientes
+                // recebem a mesma origem e o mesmo relógio do servidor.
+                'room_created_at_ms' => (strtotime($room->createdAt) ?: time()) * 1000,
+                'server_time_ms' => (int) round(microtime(true) * 1000),
                 'mute_state' => $restoredMute,
                 'mute_by' => $this->muteStates[$room->id][(string) $sessionId]['by'] ?? null,
                 'mute_seq' => $this->muteSeq[$room->id] ?? 0,
@@ -503,6 +507,11 @@ class SignalingServer implements MessageComponentInterface
         }
 
         $participant = Participant::findById($info['participant_id']);
+        // Um profile-update sem avatar (ou com avatar inválido) não pode apagar
+        // a foto que já está na sala. Só um avatar válido substitui o anterior.
+        if ($avatarData === null && $participant && $participant->avatarData !== null) {
+            $avatarData = $participant->avatarData;
+        }
         if ($participant) {
             $participant->update(['display_name' => $displayName, 'avatar_data' => $avatarData]);
         }

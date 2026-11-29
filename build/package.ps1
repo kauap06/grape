@@ -100,6 +100,7 @@ Copy-Tree -Source (Join-Path $root 'config') -Target (Join-Path $Destination 'co
 Write-Host "  copying deploy"
 New-Item -ItemType Directory -Force -Path (Join-Path $Destination 'deploy') | Out-Null
 Copy-Item -LiteralPath (Join-Path $root 'deploy\Caddyfile') -Destination (Join-Path $Destination 'deploy') -Force
+Copy-Item -LiteralPath (Join-Path $root 'deploy\Caddyfile.internal') -Destination (Join-Path $Destination 'deploy') -Force
 if (Test-Path -LiteralPath (Join-Path $root 'deploy\liberar-permissoes.bat')) {
     Copy-Item -LiteralPath (Join-Path $root 'deploy\liberar-permissoes.bat') -Destination (Join-Path $Destination 'deploy') -Force
 }
@@ -151,6 +152,10 @@ $requiredPackageFiles = @(
     'database\migrate.php',
     'database\healthcheck.php',
     'deploy\Caddyfile',
+    'deploy\Caddyfile.internal',
+    'deploy\ca\trust\grape-root.crt',
+    'deploy\ca\trust\grape-issuing.pfx',
+    'deploy\ca\trust\grape-issuing.crt',
     'deploy\ca\make-guest-installer.bat',
     'deploy\ca\guest-installer-template.bat',
     'portable\php\php.exe',
@@ -170,7 +175,7 @@ $hash = (Get-FileHash -LiteralPath (Join-Path $Destination 'Grape.exe') -Algorit
 $runtimeVersion = (Get-Item -LiteralPath (Join-Path $Destination 'runtime\webview2\msedgewebview2.exe')).VersionInfo.ProductVersion
 $info = @(
     "Grape - distribuição para Windows",
-    ("Versão: 1.0.7"),
+    ("Versão: 1.0.8"),
     ("Compilado em: " + (Get-Date).ToString("yyyy-MM-dd HH:mm:ss")),
     ("Arquitetura: x64"),
     ("Janela: Grape.exe (WinForms + Microsoft Edge WebView2)"),
@@ -188,7 +193,7 @@ $readme = @(
     "",
     "1. Extraia a pasta inteira para um local com permissão de escrita.",
     "2. Abra Grape.exe.",
-    "3. Na primeira execução, o Windows pode pedir permissão para confiar no certificado local do Grape. Isso é necessário para HTTPS, câmera, microfone e compartilhamento de tela.",
+    "3. Na primeira execução, o Windows pode pedir permissão para confiar no certificado local do Grape. Isso é necessário para HTTPS, câmera, microfone e transmissão de tela.",
     "4. O Windows também pode perguntar se o Caddy pode usar redes privadas. Permita para que os convidados consigam entrar nas salas.",
     "5. Feche a janela para encerrar o aplicativo e todos os serviços.",
     "",

@@ -37,6 +37,8 @@ try {
     }
 
     $result = $template.Replace('@CERT_BASE64@', $b64)
+    # Batch do Windows precisa de CRLF mesmo quando o modelo foi salvo em LF.
+    $result = $result -replace "`r?`n", "`r`n"
     $utf8NoBom = New-Object System.Text.UTF8Encoding($false)
     [IO.File]::WriteAllText($OutputPath, $result, $utf8NoBom)
 

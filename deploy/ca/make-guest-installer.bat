@@ -14,9 +14,10 @@ set "DIST=%DIR%dist"
 set "CRT="
 set "OUT=%DIST%\install-ca.bat"
 
-REM Certificado do host: copia em dist (criada pelo install-ca.bat) ou a CA
-REM do proprio Caddy nesta maquina
-if exist "%DIST%\caddy-root.crt" set "CRT=%DIST%\caddy-root.crt"
+REM Raiz compartilhada do Grape (modo novo) ou copia antiga em dist/CA do
+REM Caddy (modo de compatibilidade).
+if exist "%DIR%trust\grape-root.crt" set "CRT=%DIR%trust\grape-root.crt"
+if not defined CRT if exist "%DIST%\caddy-root.crt" set "CRT=%DIST%\caddy-root.crt"
 if not defined CRT if exist "%APPDATA%\Caddy\pki\authorities\local\root.crt" set "CRT=%APPDATA%\Caddy\pki\authorities\local\root.crt"
 
 if not defined CRT (
