@@ -1,0 +1,108 @@
+name: Publish update manifest
+
+# Executado quando uma release estável é publicada no GitHub.
+# O instalador GrapeSetup-<versao>.exe precisa estar anexado à release.
+# O workflow baixa o instalador, gera latest.json, assina com a chave
+# privada guardada em UPDATE_SIGNING_KEY_BASE64 e envia os dois assets.
+
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Tag da release (ex.: v1.0.12)"
+        required: true
+        type: string
+
+permissions:
+  contents: write
+
+concurrency:
+  group: publish-update-${{ github.event.release.tag_name || inputs.tag }}
+  cancel-in-progress: false
+
+jobs:
+  publish-manifest:
+    runs-on: windows-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.release.tag_name || inputs.tag }}
+
+      - name: Validate release and locate installer
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          RELEASE_TAG: ${{ github.event.release.tag_name || inputs.tag }}
+          RELEASE_URL: ${{ github.event.release.html_url }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $tag = $env:RELEASE_TAG
+          if ($tag -notmatch '^v\d+\.\d+\.\d+$') { throw "Tag não é uma versão estável: $tag" }
+          $version = $tag.Substring(1)
+          $versionFile = (Get-Content -LiteralPath VERSION -Raw).Trim()
+          if ($versionFile -ne $version) { throw "VERSION ($versionFile) não confere com a tag ($version)" }
+          $assetName = "GrapeSetup-$version.exe"
+          $release = Invoke-RestMethod -Uri "https://api.github.com/repos/${{ github.repository }}/releases/tags/$tag" -Headers @{
+            Authorization = "Bearer $env:GH_TOKEN"
+            Accept = 'application/vnd.github+json'
+            'User-Agent' = 'grape-release-workflow'
+          }
+          $asset = $release.assets | Where-Object { $_.name -eq $assetName } | Select-Object -First 1
+          if (-not $asset) { throw "Anexe $assetName à release $tag antes de publicá-la." }
+          $download = Join-Path $env:RUNNER_TEMP $assetName
+          Invoke-WebRequest -Uri $asset.browser_download_url -OutFile $download -Headers @{ 'User-Agent' = 'grape-release-workflow' }
+          if ((Get-Item -LiteralPath $download).Length -lt 50000000) { throw "Instalador menor que o esperado: $download" }
+          "INSTALLER=$download" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+          "RELEASE_TAG=$tag" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+          "RELEASE_VERSION=$version" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+          "RELEASE_HTML_URL=$($release.html_url)" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+
+      - name: Restore signing key
+        shell: pwsh
+        env:
+          UPDATE_SIGNING_KEY_BASE64: ${{ secrets.UPDATE_SIGNING_KEY_BASE64 }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          if ([string]::IsNullOrWhiteSpace($env:UPDATE_SIGNING_KEY_BASE64)) {
+            throw 'Configure o secret UPDATE_SIGNING_KEY_BASE64 com a chave privada RSA em base64.'
+          }
+          $keyPath = Join-Path $env:RUNNER_TEMP 'update-private-key.xml'
+          $bytes = [Convert]::FromBase64String($env:UPDATE_SIGNING_KEY_BASE64)
+          [System.IO.File]::WriteAllBytes($keyPath, $bytes)
+          "SIGNING_KEY=$keyPath" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+
+      - name: Generate and sign manifest
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $output = Join-Path $env:RUNNER_TEMP 'update-manifest'
+          New-Item -ItemType Directory -Force -Path $output | Out-Null
+          & .\build\release.ps1 -Installer $env:INSTALLER -Version $env:RELEASE_VERSION -Tag $env:RELEASE_TAG `
+            -OutputDir $output -PrivateKeyPath $env:SIGNING_KEY -NotesUrl $env:RELEASE_HTML_URL
+          if ($LASTEXITCODE -ne 0) { throw 'release.ps1 falhou.' }
+          "MANIFEST_DIR=$output" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+
+      - name: Upload manifest assets
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          gh release upload $env:RELEASE_TAG "$env:MANIFEST_DIR\latest.json" "$env:MANIFEST_DIR\latest.json.sig" --clobber
+          if ($LASTEXITCODE -ne 0) { throw 'Falha ao enviar latest.json/latest.json.sig.' }
+
+      - name: Summary
+        shell: pwsh
+        run: |
+          $lines = @(
+            '### Atualização publicada',
+            '',
+            ('- Versão: ' + $env:RELEASE_VERSION),
+            ('- Tag: ' + $env:RELEASE_TAG),
+            '- Manifesto: latest.json (assinado)',
+            '- Assinatura: latest.json.sig'
+          )
+          ($lines -join "`n") | Out-File -FilePath $env:GITHUB_STEP_SUMMARY -Append -Encoding utf8

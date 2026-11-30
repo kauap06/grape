@@ -18,21 +18,13 @@ using System.Threading;
 using System.Threading.Tasks;
 using System.Windows.Forms;
 using Microsoft.Win32;
-
-[assembly: AssemblyTitle("Grape")]
-[assembly: AssemblyDescription("Iniciador da hospedagem local do Grape")]
-[assembly: AssemblyProduct("Grape")]
-[assembly: AssemblyCompany("Grape")]
-[assembly: AssemblyCopyright("Grape")]
-[assembly: AssemblyVersion("1.0.11.0")]
-[assembly: AssemblyFileVersion("1.0.11.0")]
-[assembly: AssemblyInformationalVersion("1.0.11")]
+using Grape.Update;
 
 namespace Grape.Launcher
 {
     internal static class AppInfo
     {
-        public const string Version = "1.0.11";
+        public static string Version { get { return BuildInfo.Version; } }
         public const string Title = "Grape";
         public const string LocalUrl = "https://localhost:8443/";
     }
@@ -2332,6 +2324,13 @@ namespace Grape.Launcher
                     return 0;
                 }
 
+                if (!options.SmokeTest && !HasArgument(args, "--from-update") && IsUpdateInProgress(root))
+                {
+                    MessageBox.Show("O Grape está sendo atualizado.\n\nAguarde alguns instantes; o aplicativo abrirá automaticamente.",
+                        "Grape", MessageBoxButtons.OK, MessageBoxIcon.Information);
+                    return 0;
+                }
+
                 using (LauncherContext context = new LauncherContext(root, options))
                 {
                     context.Initialize();
@@ -2362,6 +2361,35 @@ namespace Grape.Launcher
                     }
                 }
             }
+        }
+
+        private static bool HasArgument(string[] args, string expected)
+        {
+            if (args == null) return false;
+            foreach (string raw in args)
+            {
+                if (String.Equals((raw ?? String.Empty).Trim(), expected, StringComparison.OrdinalIgnoreCase)) return true;
+            }
+            return false;
+        }
+
+        private static bool IsUpdateInProgress(string root)
+        {
+            try
+            {
+                using (Mutex updateMutex = Mutex.OpenExisting(UpdateProtocol.GetUpdateMutexName(root)))
+                {
+                    bool acquired = false;
+                    try { acquired = updateMutex.WaitOne(0); }
+                    catch (AbandonedMutexException) { acquired = true; }
+                    if (!acquired) return true;
+                    try { updateMutex.ReleaseMutex(); } catch { }
+                    return false;
+                }
+            }
+            catch (WaitHandleCannotBeOpenedException) { return false; }
+            catch (UnauthorizedAccessException) { return true; }
+            catch { return false; }
         }
 
         private static string ShortHash(string text)

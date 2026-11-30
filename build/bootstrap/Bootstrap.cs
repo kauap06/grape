@@ -19,6 +19,8 @@ namespace Grape.Bootstrap
         private static readonly string[] RequiredPayload = new string[]
         {
             "Grape.exe",
+            "GrapeUpdater.exe",
+            "VERSION",
             "bin\\start-host.bat",
             "bin\\stop-host.bat",
             "database\\bootstrap.php",
@@ -131,9 +133,33 @@ namespace Grape.Bootstrap
         private static bool InstallReady(string root, string marker, string extracting, string version)
         {
             if (File.Exists(extracting)) return false;
-            if (ReadMarker(marker) != version) return false;
+            string installed = ReadMarker(marker);
+            if (String.IsNullOrWhiteSpace(installed))
+                installed = ReadMarker(Path.Combine(root, "VERSION"));
+            int comparison = CompareVersions(installed, version);
+            if (comparison < 0) return false;
             string missing;
-            return PayloadComplete(root, out missing);
+            if (comparison == 0) return PayloadComplete(root, out missing);
+
+            // A instalação é mais nova que este executável único. Nunca extraia
+            // o payload antigo por cima dela; se a instalação mais nova estiver
+            // incompleta, pare e peça o instalador novo em vez de fazer downgrade.
+            if (PayloadComplete(root, out missing)) return true;
+            throw new InvalidDataException("A instalação existente (" + installed +
+                ") é mais nova que este executável, mas está incompleta: " + missing +
+                ". Baixe o instalador da versão mais recente para reparar a instalação.");
+        }
+
+        // O marcador pode ser mais novo que este SFX quando o aplicativo foi
+        // atualizado pelo instalador. Nesse caso, reextrair o payload antigo
+        // faria downgrade da instalação; apenas abrimos o Grape já atualizado.
+        private static int CompareVersions(string left, string right)
+        {
+            Version a;
+            Version b;
+            if (!Version.TryParse((left ?? String.Empty).Trim().TrimStart('v', 'V'), out a)) return -1;
+            if (!Version.TryParse((right ?? String.Empty).Trim().TrimStart('v', 'V'), out b)) return -1;
+            return a.CompareTo(b);
         }
 
         private static bool PayloadComplete(string root, out string missing)

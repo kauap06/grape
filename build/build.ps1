@@ -1,7 +1,8 @@
 [CmdletBinding()]
 param(
     [string]$OutputDir = "",
-    [switch]$SkipIcon
+    [switch]$SkipIcon,
+    [switch]$SkipUpdater
 )
 
 $ErrorActionPreference = "Stop"
@@ -10,10 +11,20 @@ $root = Split-Path -Parent $scriptDir
 if ([string]::IsNullOrWhiteSpace($OutputDir)) { $OutputDir = $root }
 $OutputDir = [System.IO.Path]::GetFullPath($OutputDir)
 $launcherDir = Join-Path $scriptDir "launcher"
+$updaterDir = Join-Path $scriptDir "updater"
+$sharedDir = Join-Path $scriptDir "shared"
 $manifest = Join-Path $launcherDir "app.manifest"
 $iconPath = Join-Path $scriptDir "grape.ico"
 $logoPath = Join-Path $root "public\assets\img\logo-grape.png"
+$versionPath = Join-Path $root "VERSION"
 $outputExe = Join-Path $OutputDir "Grape.exe"
+$outputUpdater = Join-Path $OutputDir "GrapeUpdater.exe"
+$launcherVersionSource = Join-Path $launcherDir "VersionInfo.cs"
+$updaterVersionSource = Join-Path $updaterDir "VersionInfo.cs"
+
+if (-not (Test-Path -LiteralPath $versionPath)) { throw "VERSION file not found: $versionPath" }
+$version = (Get-Content -LiteralPath $versionPath -Raw).Trim()
+if ($version -notmatch '^\d+\.\d+\.\d+$') { throw "VERSION must contain a stable semantic version (for example 1.0.12): $version" }
 $webViewSdk = Join-Path $scriptDir "vendor\webview2"
 $webViewCore = Join-Path $webViewSdk "lib\net462\Microsoft.Web.WebView2.Core.dll"
 $webViewWinForms = Join-Path $webViewSdk "lib\net462\Microsoft.Web.WebView2.WinForms.dll"
@@ -98,11 +109,47 @@ Write-Host ("  root:    " + $root)
 Write-Host ("  output:  " + $outputExe)
 
 if (-not (Test-Path -LiteralPath $manifest)) { throw "Manifest not found: $manifest" }
+
+$utf8NoBom = New-Object System.Text.UTF8Encoding($false)
+$versionParts = $version.Split('.')
+$assemblyVersion = $versionParts[0] + "." + $versionParts[1] + "." + $versionParts[2] + ".0"
+$launcherVersionText = @(
+    "using System.Reflection;",
+    "[assembly: AssemblyTitle(""Grape"")]",
+    "[assembly: AssemblyDescription(""Iniciador da hospedagem local do Grape"")]",
+    "[assembly: AssemblyProduct(""Grape"")]",
+    "[assembly: AssemblyCompany(""Grape"")]",
+    "[assembly: AssemblyCopyright(""Grape"")]",
+    ("[assembly: AssemblyVersion(""" + $assemblyVersion + """)]"),
+    ("[assembly: AssemblyFileVersion(""" + $assemblyVersion + """)]"),
+    ("[assembly: AssemblyInformationalVersion(""" + $version + """)]"),
+    ("namespace Grape.Launcher {{ internal static class BuildInfo {{ public const string Version = ""{0}""; }} }}" -f $version)
+) -join [Environment]::NewLine
+[System.IO.File]::WriteAllText($launcherVersionSource, $launcherVersionText + [Environment]::NewLine, $utf8NoBom)
+
+$updaterVersionText = @(
+    "using System.Reflection;",
+    "[assembly: AssemblyTitle(""Grape Updater"")]",
+    "[assembly: AssemblyDescription(""Atualizador do Grape"")]",
+    "[assembly: AssemblyProduct(""Grape"")]",
+    "[assembly: AssemblyCompany(""Grape"")]",
+    "[assembly: AssemblyCopyright(""Grape"")]",
+    ("[assembly: AssemblyVersion(""" + $assemblyVersion + """)]"),
+    ("[assembly: AssemblyFileVersion(""" + $assemblyVersion + """)]"),
+    ("[assembly: AssemblyInformationalVersion(""" + $version + """)]"),
+    ("namespace Grape.Updater {{ internal static class UpdaterInfo {{ public const string Version = ""{0}""; }} }}" -f $version)
+) -join [Environment]::NewLine
+[System.IO.File]::WriteAllText($updaterVersionSource, $updaterVersionText + [Environment]::NewLine, $utf8NoBom)
+
 $sources = @(
     (Join-Path $launcherDir "Launcher.cs"),
     (Join-Path $launcherDir "MainForm.cs"),
     (Join-Path $launcherDir "Dialogs.cs"),
-    (Join-Path $launcherDir "Runtime.cs")
+    (Join-Path $launcherDir "Runtime.cs"),
+    (Join-Path $launcherDir "Updates.cs"),
+    (Join-Path $launcherDir "UpdateToast.cs"),
+    (Join-Path $sharedDir "UpdateProtocol.cs"),
+    $launcherVersionSource
 )
 foreach ($source in $sources) {
     if (-not (Test-Path -LiteralPath $source)) { throw "Source not found: $source" }
@@ -144,6 +191,7 @@ $cscArgs = @(
     "/reference:System.Core.dll",
     "/reference:System.Drawing.dll",
     "/reference:System.Windows.Forms.dll",
+    "/reference:System.Web.Extensions.dll",
     "/reference:$webViewCore",
     "/reference:$webViewWinForms",
     "/win32manifest:$manifest"
@@ -158,6 +206,46 @@ if ($LASTEXITCODE -ne 0) { throw "csc.exe failed with exit code $LASTEXITCODE" }
 Copy-Item -LiteralPath $webViewCore -Destination $OutputDir -Force
 Copy-Item -LiteralPath $webViewWinForms -Destination $OutputDir -Force
 Copy-Item -LiteralPath $webViewLoader -Destination $OutputDir -Force
+
+$updaterHash = ""
+if (-not $SkipUpdater) {
+    Write-Host "Grape updater build"
+    $updaterSources = @(
+        (Join-Path $updaterDir "Updater.cs"),
+        (Join-Path $updaterDir "UpdaterForm.cs"),
+        (Join-Path $sharedDir "UpdateProtocol.cs"),
+        $updaterVersionSource
+    )
+    foreach ($source in $updaterSources) {
+        if (-not (Test-Path -LiteralPath $source)) { throw "Source not found: $source" }
+    }
+    $updaterArgs = @(
+        "/nologo",
+        "/target:winexe",
+        "/platform:x64",
+        "/optimize+",
+        "/utf8output",
+        "/codepage:65001",
+        "/out:$outputUpdater",
+        "/reference:System.dll",
+        "/reference:System.Core.dll",
+        "/reference:System.Drawing.dll",
+        "/reference:System.Windows.Forms.dll",
+        "/reference:System.Web.Extensions.dll",
+        "/reference:System.IO.Compression.dll",
+        "/reference:System.IO.Compression.FileSystem.dll",
+        "/win32manifest:$manifest"
+    )
+    if (Test-Path -LiteralPath $iconPath) { $updaterArgs += "/win32icon:$iconPath" }
+    foreach ($source in $updaterSources) { $updaterArgs += $source }
+    & $csc $updaterArgs
+    if ($LASTEXITCODE -ne 0) { throw "csc.exe failed to build GrapeUpdater.exe with exit code $LASTEXITCODE" }
+    $updaterFile = Get-Item -LiteralPath $outputUpdater
+    $updaterHash = (Get-FileHash -LiteralPath $outputUpdater -Algorithm SHA256).Hash
+    Write-Host ("Updater: " + $updaterFile.FullName)
+    Write-Host ("Updater size: " + $updaterFile.Length + " bytes")
+    Write-Host ("Updater SHA256: " + $updaterHash)
+}
 
 $file = Get-Item -LiteralPath $outputExe
 $hash = (Get-FileHash -LiteralPath $outputExe -Algorithm SHA256).Hash
@@ -174,7 +262,9 @@ $info = @(
     ("Output: " + $outputExe),
     ("SHA256: " + $hash),
     ("Sources SHA256: " + $sourceHash),
-    ("Version: " + "1.0.11"),
+    ("Version: " + $version),
+    ("Updater: " + $outputUpdater),
+    ("Updater SHA256: " + $updaterHash),
     ("Desktop runtime: Microsoft.Web.WebView2 1.0.5314.35 (x64)"),
     ("Architecture: x64")
 )

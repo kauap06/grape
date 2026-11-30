@@ -43,9 +43,12 @@ runtime/webview2/
 
 # Shell compilado e DLLs copiadas para a raiz (gerados por build.ps1)
 /Grape.exe
+/GrapeUpdater.exe
 /Microsoft.Web.WebView2.Core.dll
 /Microsoft.Web.WebView2.WinForms.dll
 /WebView2Loader.dll
+/build/launcher/VersionInfo.cs
+/build/updater/VersionInfo.cs
 
 # Arquivos do sistema e do editor
 .DS_Store

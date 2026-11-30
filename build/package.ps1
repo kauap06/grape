@@ -14,7 +14,13 @@ if ($Destination -eq $rootFull -or -not $Destination.StartsWith($rootFull + '\',
     throw "The package destination must be a folder inside the project root: $Destination"
 }
 
+$versionPath = Join-Path $root 'VERSION'
+if (-not (Test-Path -LiteralPath $versionPath)) { throw "VERSION file not found: $versionPath" }
+$version = (Get-Content -LiteralPath $versionPath -Raw).Trim()
+if ($version -notmatch '^\d+\.\d+\.\d+$') { throw "Invalid VERSION value: $version" }
+
 $exe = Join-Path $root 'Grape.exe'
+$updater = Join-Path $root 'GrapeUpdater.exe'
 $core = Join-Path $root 'Microsoft.Web.WebView2.Core.dll'
 $winforms = Join-Path $root 'Microsoft.Web.WebView2.WinForms.dll'
 $loader = Join-Path $root 'WebView2Loader.dll'
@@ -28,12 +34,12 @@ if (-not (Test-Path -LiteralPath (Join-Path $fixedRuntime 'msedgewebview2.exe'))
 $php = Join-Path $root 'portable\php\php.exe'
 $composer = Join-Path $root 'portable\composer\composer.phar'
 
-if (-not (Test-Path -LiteralPath $exe) -or -not (Test-Path -LiteralPath $core) -or -not (Test-Path -LiteralPath $winforms) -or -not (Test-Path -LiteralPath $loader)) {
-    Write-Host "  shell compilado ausente; compilando o inicializador"
+if (-not (Test-Path -LiteralPath $exe) -or -not (Test-Path -LiteralPath $updater) -or -not (Test-Path -LiteralPath $core) -or -not (Test-Path -LiteralPath $winforms) -or -not (Test-Path -LiteralPath $loader)) {
+    Write-Host "  shell compilado ausente; compilando o inicializador e o atualizador"
     & (Join-Path $root 'build\build.ps1')
 }
 
-foreach ($required in @($exe, $core, $winforms, $loader, $php, $composer)) {
+foreach ($required in @($exe, $updater, $core, $winforms, $loader, $php, $composer)) {
     if (-not (Test-Path -LiteralPath $required)) { throw "Required build input is missing: $required" }
 }
 if (-not (Test-Path -LiteralPath (Join-Path $fixedRuntime 'msedgewebview2.exe'))) {
@@ -76,6 +82,8 @@ New-Item -ItemType Directory -Force -Path $Destination | Out-Null
 
 # Shell and its managed WebView2 dependencies
 Copy-Item -LiteralPath $exe -Destination $Destination -Force
+Copy-Item -LiteralPath $updater -Destination $Destination -Force
+Copy-Item -LiteralPath $versionPath -Destination (Join-Path $Destination 'VERSION') -Force
 Copy-Item -LiteralPath $core -Destination $Destination -Force
 Copy-Item -LiteralPath $winforms -Destination $Destination -Force
 Copy-Item -LiteralPath $loader -Destination $Destination -Force
@@ -146,6 +154,8 @@ if (-not (Test-Path -LiteralPath (Join-Path $Destination 'runtime\webview2\msedg
     throw "The packaged WebView2 runtime is incomplete."
 }
 $requiredPackageFiles = @(
+    'GrapeUpdater.exe',
+    'VERSION',
     'bin\start-host.bat',
     'bin\stop-host.bat',
     'database\bootstrap.php',
@@ -175,7 +185,7 @@ $hash = (Get-FileHash -LiteralPath (Join-Path $Destination 'Grape.exe') -Algorit
 $runtimeVersion = (Get-Item -LiteralPath (Join-Path $Destination 'runtime\webview2\msedgewebview2.exe')).VersionInfo.ProductVersion
 $info = @(
     "Grape - distribuição para Windows",
-    ("Versão: 1.0.11"),
+    ("Versão: " + $version),
     ("Compilado em: " + (Get-Date).ToString("yyyy-MM-dd HH:mm:ss")),
     ("Arquitetura: x64"),
     ("Janela: Grape.exe (WinForms + Microsoft Edge WebView2)"),

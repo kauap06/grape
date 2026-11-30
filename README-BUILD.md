@@ -43,7 +43,7 @@ cd C:\Users\kaua\Documents\grape-app
 powershell -NoProfile -ExecutionPolicy Bypass -File build\build.ps1
 ```
 
-Saída: `Grape.exe`, as três DLLs do WebView2 e `build\build-info.txt` com os hashes.
+Saída: `Grape.exe`, `GrapeUpdater.exe`, as três DLLs do WebView2 e `build\build-info.txt` com os hashes. A versão do shell e do atualizador vem sempre de `VERSION`; o script gera `build\launcher\VersionInfo.cs` e `build\updater\VersionInfo.cs` (não edite esses dois arquivos à mão).
 
 Opções úteis:
 
@@ -60,11 +60,12 @@ powershell -NoProfile -ExecutionPolicy Bypass -File build\package.ps1
 
 Saída: `dist\Grape`. O script recria a pasta, instala as dependências de produção do
 Composer, copia o runtime WebView2 como diretório real (nunca uma junction) e valida
-`Grape.exe` + `runtime\webview2\msedgewebview2.exe`. Se `Grape.exe`/DLLs ainda não
-existirem, ele chama `build\build.ps1`; se `runtime\webview2` não existir, usa o runtime
-fixo de `build\vendor\webview2-runtime`.
+`Grape.exe`, `GrapeUpdater.exe`, `VERSION` + `runtime\webview2\msedgewebview2.exe`.
+Se `Grape.exe`/`GrapeUpdater.exe`/DLLs ainda não existirem, ele chama
+`build\build.ps1`; se `runtime\webview2` não existir, usa o runtime fixo de
+`build\vendor\webview2-runtime`.
 
-O pacote tem aproximadamente 1.625 arquivos / 1,1 GB. Ele inclui `BUILD-INFO.txt` e
+O pacote tem aproximadamente 1.630 arquivos / 1,1 GB. Ele inclui `BUILD-INFO.txt` e
 `LEIA-ME.txt` em português.
 
 Estrutura principal:
@@ -72,6 +73,8 @@ Estrutura principal:
 ```text
 dist\Grape\
   Grape.exe
+  GrapeUpdater.exe
+  VERSION
   Microsoft.Web.WebView2.Core.dll
   Microsoft.Web.WebView2.WinForms.dll
   WebView2Loader.dll
@@ -93,7 +96,7 @@ instalador) é regenerado a partir do CA local desta máquina na primeira execu�
 ## 5. Executável único (self-extracting)
 
 ```powershell
-powershell -NoProfile -ExecutionPolicy Bypass -File build\pack-single.ps1 -Version 1.0.11
+powershell -NoProfile -ExecutionPolicy Bypass -File build\pack-single.ps1 -Version 1.0.12
 ```
 
 Saída: `dist\Grape.exe` (aprox. 436 MB) e `dist\Grape.txt` com versão, tamanho e SHA-256.
@@ -124,13 +127,80 @@ Arquivos preservados durante uma atualização:
 Assim, atualizar o `.exe` não apaga perfil, salas, banco, logs nem o certificado local.
 Arquivos do aplicativo (PHP, JS, CSS, binários) são substituídos pela nova versão.
 
-### Atualizações
+### Atualizações do executável único
 
-Sempre incremente `-Version` ao gerar um `.exe` com mudanças. Com a mesma versão, o stub
-considera a extração atual válida e não substitui arquivos. A versão do shell também deve
-ser atualizada em `build\launcher\Launcher.cs` (`AssemblyVersion` e `AppInfo.Version`).
+Sempre incremente `VERSION` antes de gerar um `.exe` com mudanças. Com a mesma versão, o
+stub considera a extração atual válida e não substitui arquivos. O executável único também
+funciona como primeira instalação, mas não é o formato recomendado para atualizações
+automáticas: para receber atualizações sem baixar nada manualmente, instale o
+`GrapeSetup-<versão>.exe` uma vez. O stub nunca extrai um payload mais antigo por cima de
+uma instalação mais nova quando `.payload-version` já é maior.
 
-## 6. Comportamento em execução
+## 6. Instalador e atualizações automáticas
+
+O instalador recomendado é gerado com Inno Setup 6:
+
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File build\installer.ps1
+```
+
+Saída: `dist\GrapeSetup-<versão>.exe` e `dist\GrapeSetup-<versão>.txt`. O script usa
+`VERSION`, o pacote `dist\Grape` e o compilador em
+`%LOCALAPPDATA%\Programs\Inno Setup 6\ISCC.exe` (ou nos caminhos padrão de instalação).
+O instalador é por usuário (`PrivilegesRequired=lowest`), instala em
+`%LOCALAPPDATA%\Grape\app` e preserva `config\local.php`, `data`, `logs`,
+`portable\mariadb\data` e o certificado local. Ele inclui o `GrapeUpdater.exe`.
+
+### Como a atualização funciona
+
+1. Ao abrir, o launcher consulta a release estável mais recente em
+   `api.github.com/repos/kauap06/grape/releases/latest` em segundo plano. A janela e os
+   serviços não esperam essa consulta.
+2. O launcher valida a release, baixa `latest.json` e `latest.json.sig`, confere a
+   assinatura RSA/SHA-256 com a chave pública embutida e compara as versões como números
+   (sem comparação de texto).
+3. Se houver versão nova, baixa `GrapeSetup-<versão>.exe` para
+   `%LOCALAPPDATA%\Grape\updates\cache`, com retomada por `.part`, até três tentativas,
+   verificação de espaço em disco, tamanho e SHA-256. Se a API falhar, tenta o manifesto
+   estático assinado da release; se a assinatura for inválida, cancela (fail closed).
+4. O botão **Reiniciar e atualizar** copia o `GrapeUpdater.exe` para
+   `updates\runtime`, inicia esse processo **fora do Job Object**, fecha o Grape e entrega
+   o instalador. O updater espera o processo pai e as portas 33070/8181/8182/8443, nunca
+   encerra processos de terceiros e executa o Inno em modo silencioso:
+   `/VERYSILENT /SUPPRESSMSGBOXES /NORESTART /LOG=... /DIR=...`.
+5. Antes de instalar, o updater confere de novo a assinatura, o SHA-256 e o tamanho do
+   instalador; bloqueia downgrade; faz backup do aplicativo (sem `data`, `logs`,
+   `portable\mariadb\data`, `config\local.php`) em
+   `updates\backup\app-<antiga>-to-<nova>`.
+6. Depois de instalar, confere `VERSION` e `Grape.exe`, grava `.payload-version` de forma
+   atômica e abre o Grape com `--from-update`. Se a instalação falhar, restaura o backup,
+   confere a versão anterior e reabre o Grape; se a restauração também falhar, registra
+   `recovery_failed` e mostra o caminho do log.
+
+O estado fica em `updates\update-state.json`; o log detalhado em
+`updates\logs\updater.log` e o log do launcher em
+`updates\logs\launcher-update.log`. O ambiente de testes pode usar
+`GRAPE_UPDATE_DIR` para apontar cache, backup, estado e logs para uma pasta isolada.
+
+### Publicar uma release
+
+1. Defina `VERSION` (por exemplo, `1.0.12`), compile, gere o pacote e o instalador.
+2. Crie uma release estável no GitHub com a tag `v1.0.12` e anexe
+   `GrapeSetup-1.0.12.exe`.
+3. O workflow `.github\workflows\publish-update.yml` roda em `release: published` (ou
+   `workflow_dispatch` com `tag`), baixa o instalador anexado, gera `latest.json` e
+   `latest.json.sig` e os anexa à release.
+4. O segredo `UPDATE_SIGNING_KEY_BASE64` deve conter a chave privada RSA em XML, em
+   base64. A chave privada não pode ser commitada. A chave pública correspondente está em
+   `build\update-public-key.xml` e embutida no launcher/updater.
+5. O workflow só assina um instalador que já esteja anexado à release; ele não compila o
+   pacote de 1,1 GB nem o instalador. Gere e anexe o instalador antes de publicar.
+
+`build\release.ps1` também pode ser executado localmente para gerar o manifesto e a
+assinatura a partir do instalador. Por padrão, ele usa
+`%USERPROFILE%\.grape-update\private-key.xml`; mantenha essa chave fora do repositório.
+
+## 7. Comportamento em execução
 
 1. O shell cria um Job Object com `JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE`.
 2. Executa `bin\start-host.bat` oculto, com `GRAPE_HEADLESS=1` e `GRAPE_LAUNCHER=1`.
@@ -143,7 +213,7 @@ ser atualizada em `build\launcher\Launcher.cs` (`AssemblyVersion` e `AppInfo.Ver
 A janela tem barra de título própria, botões minimizar/maximizar/fechar, tema escuro e
 botão de instalar certificado quando necessário. Não abre navegador externo nem console.
 
-## 7. Certificado local (CA)
+## 8. Certificado local (CA)
 
 O Grape usa uma autoridade de certificação compartilhada, não mais a CA interna do
 Caddy. A raiz pública fica em `deploy\ca\trust\grape-root.crt`; a chave privada da
@@ -181,7 +251,7 @@ certutil -user -delstore ROOT <impressão-digital>
 
 Se o certificado também estiver no repositório da máquina, removê-lo exige administrador.
 
-## 8. Testes e verificação
+## 9. Testes e verificação
 
 ```powershell
 # Smoke test sem abrir janela: inicia os serviços, valida banco/HTTP/HTTPS/WebSocket,
@@ -194,6 +264,10 @@ dist\Grape\Grape.exe --no-prompt
 # Conferir versão/hash do executável único
 Get-Content dist\Grape.txt
 Get-FileHash dist\Grape.exe -Algorithm SHA256
+
+# Conferir o instalador e o pacote
+Get-Content dist\GrapeSetup-1.0.12.txt
+Get-FileHash dist\GrapeSetup-1.0.12.exe -Algorithm SHA256
 ```
 
 O smoke test grava `logs\launcher-smoke.txt` com `HTTPS ready`, estado do certificado e
@@ -211,32 +285,49 @@ Verificações feitas nesta versão:
 - sala, chat, entrada/saída, perfil e compartilhamento de tela;
 - encerramento limpo e liberação das portas 33070/8181/8182/8443;
 - interface em PT-BR, inclusive diálogos e mensagens de erro do shell;
-- HTTP/2, compressão e cache de assets no Caddy; WebSocket e WebRTC preservados.
+- HTTP/2, compressão e cache de assets no Caddy; WebSocket e WebRTC preservados;
+- ciclo real de atualização com um instalador Inno assinado: 1.0.11 → 1.0.12, preservação
+  de `config\local.php`, `data` e `logs`, backup e `.payload-version`;
+- rollback com instalador defeituoso: restauração da versão anterior, estado `failed` e
+  aplicativo reaberto;
+- assinatura adulterada: atualizador recusa antes de qualquer backup ou instalação.
 
-## 9. Limitações e avisos
+## 10. Limitações e avisos
 
-- O `.exe` não é assinado. O SmartScreen pode avisar; verifique a origem e use **Mais
-  informações → Executar assim mesmo**.
+- Nem o `Grape.exe` nem o instalador têm assinatura Authenticode. O SmartScreen pode
+  avisar; verifique a origem e use **Mais informações → Executar assim mesmo**. O
+  manifesto de atualização é assinado separadamente com RSA/SHA-256, o que protege a
+  integridade do instalador baixado, mas não substitui a assinatura do executável.
 - O Firewall do Windows pode pedir permissão para `caddy.exe`. Sem liberar a rede privada,
   convidados remotos não conectam; o uso local continua funcionando.
 - O primeiro uso do `.exe` único é mais lento porque extrai ~1,1 GB. Os seguintes abrem
-  direto.
+  direto. O instalador recomendado também instala ~1,1 GB.
+- Uma instalação antiga que não tenha `GrapeUpdater.exe` não consegue se atualizar
+  sozinha; ela precisa receber uma vez o instalador novo. A partir daí, as atualizações
+  seguintes são automáticas.
+- O backup do atualizador ocupa o tamanho do aplicativo (sem `data`, `logs` e banco) e
+  fica em `updates\backup`. Ele não é apagado automaticamente; depois de algumas
+  atualizações, remova manualmente as pastas antigas se precisar liberar espaço.
 - `.NET Framework 4.x` é necessário; ele já vem no Windows 10/11 suportado. Não é preciso
   instalar PHP, MariaDB, Caddy, Composer ou WebView2.
 - Não mova o `Grape.exe` único para uma pasta somente leitura; ele grava em
   `%LOCALAPPDATA%\Grape`.
 
-## 10. Git e organização
+## 11. Git e organização
 
 Comite o código-fonte, `bin\`, `deploy\`, scripts de build, documentação e os runtimes
 portáteis necessários para o build. O `package.ps1` compila o shell automaticamente se
-`Grape.exe` e as DLLs ainda não existirem e usa o runtime fixo de
+`Grape.exe`, `GrapeUpdater.exe` e as DLLs ainda não existirem e usa o runtime fixo de
 `build\vendor\webview2-runtime` quando `runtime\webview2` não estiver presente.
 
 Não comite:
 
 ```text
 dist\
+Grape.exe
+GrapeUpdater.exe
+build\launcher\VersionInfo.cs
+build\updater\VersionInfo.cs
 build\sfx-payload.zip
 build\bootstrap\GrapeBootstrap.exe
 build\out-test\
@@ -265,9 +356,16 @@ local não entram no commit.
 Os caminhos mais importantes:
 
 ```text
-build\build.ps1              compila o shell
+build\build.ps1              compila o shell e o atualizador
 build\package.ps1            gera dist\Grape
+build\installer.ps1          gera dist\GrapeSetup-<versão>.exe
 build\pack-single.ps1        gera dist\Grape.exe
+build\release.ps1            assina latest.json e latest.json.sig
+build\shared\UpdateProtocol.cs protocolo, chave pública, manifesto e estado
+build\launcher\Updates.cs    consulta, download, cache e lançamento do updater
+build\launcher\UpdateToast.cs notificação de progresso/pronto/falha
+build\updater\Updater.cs     validação, backup, instalação e rollback
+build\updater\UpdaterForm.cs janela do atualizador
 build\bootstrap\Bootstrap.cs stub de extração
 build\launcher\MainForm.cs   janela, WebView2 e barra de título
 build\launcher\Dialogs.cs    diálogos de certificado e progresso

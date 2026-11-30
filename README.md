@@ -2,7 +2,7 @@
 
 O Grape é um aplicativo para conversar por voz e vídeo, compartilhar a tela e trocar mensagens com um grupo pequeno. Ele funciona em salas privadas: uma pessoa hospeda a sala no próprio computador e as outras entram pelo navegador, usando a mesma rede Radmin VPN ou a mesma rede local.
 
-O aplicativo é distribuído em um arquivo único, `Grape.exe`. Ele já inclui o servidor e o banco de dados que usa. Não é preciso instalar um servidor à parte nem criar uma conta.
+O aplicativo é distribuído pelo instalador `GrapeSetup-<versão>.exe`. Ele já inclui o servidor, o banco de dados e o atualizador que o Grape usa. Não é preciso instalar um servidor à parte nem criar uma conta. Também é possível gerar um executável único a partir do código, mas o instalador é o formato recomendado porque permite atualizações automáticas.
 
 ## O que o Grape oferece
 
@@ -38,11 +38,19 @@ O modo compacto deixa a interface com superfícies planas e sem transparências.
 
 ## Como iniciar
 
-1. Salve `Grape.exe` em uma pasta normal do computador. Não há instalador.
-2. Dê duplo clique no arquivo. Na primeira execução, ele extrai os arquivos para `%LOCALAPPDATA%\Grape\app`, prepara o banco de dados e inicia o servidor. A tela mostra o progresso da extração e de cada etapa; isso pode levar alguns minutos e precisa de cerca de 1,2 GB de espaço livre.
+1. Baixe `GrapeSetup-<versão>.exe` e dê duplo clique. O instalador não pede administrador e instala em `%LOCALAPPDATA%\Grape\app`.
+2. Na primeira execução, o Grape prepara o banco de dados e inicia o servidor. A tela mostra o progresso de cada etapa; isso pode levar alguns minutos e precisa de cerca de 1,2 GB de espaço livre.
 3. Se aparecer a pergunta "Confiar no certificado local do Grape?", clique em "Instalar certificado". O Grape instala a autoridade local automaticamente na sua conta do Windows, sem administrador, sem comandos e sem alterar a confiança do sistema inteiro. Se pular essa etapa, o botão "Instalar certificado" fica na barra de título.
 4. Aguarde a mensagem de que os serviços estão prontos. O Grape abre sozinho; não é preciso abrir terminal, PHP, MariaDB ou Caddy. Se alguma etapa falhar, a janela informa a etapa, o componente e o log, e permite tentar novamente sem repetir tudo.
 5. Para convidar, clique no código ao lado do nome da sala. O botão copia apenas o código. Envie o código e o arquivo `install-ca.bat` para os outros participantes; a próxima seção explica onde encontrá-lo.
+
+### Atualizações automáticas
+
+Ao abrir, o Grape consulta a versão estável mais recente publicada no GitHub sem atrasar a janela. Se houver uma versão nova, ele baixa o instalador em segundo plano e mostra o progresso. Quando o download termina, aparece **Atualização pronta** com as opções **Reiniciar e atualizar** e **Depois**.
+
+Em **Reiniciar e atualizar**, o Grape fecha, o atualizador separado instala a nova versão e o Grape abre de novo sozinho. Se a instalação falhar, o atualizador restaura a versão anterior e reabre o Grape; seus dados, configurações locais, logs e banco de dados são preservados. O download pode ser retomado na próxima abertura e o instalador só é executado depois de conferir a assinatura do manifesto, o SHA-256 e o tamanho do arquivo.
+
+A primeira versão instalada precisa já incluir o `GrapeUpdater.exe`. Instalações muito antigas, feitas apenas com o executável único e sem o atualizador, precisam ser atualizadas uma vez pelo instalador.
 
 O endereço local usado pela janela é `https://localhost:8443`. Você não precisa digitá-lo no computador que hospeda, mas ele também pode ser aberto em um navegador. O código de 12 caracteres já identifica o endereço do host; por isso, o mesmo código funciona no Grape ou no navegador de outra pessoa, sem um servidor central de salas.
 

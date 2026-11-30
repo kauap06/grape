@@ -4,11 +4,17 @@
  * Copy this file to config.php and adjust values for your environment
  */
 
+$grapeVersionFile = dirname(__DIR__) . DIRECTORY_SEPARATOR . 'VERSION';
+$grapeVersion = is_readable($grapeVersionFile) ? trim((string) file_get_contents($grapeVersionFile)) : '';
+if ($grapeVersion === '' || !preg_match('/^\d+\.\d+\.\d+$/', $grapeVersion)) {
+    $grapeVersion = '1.0.12';
+}
+
 return [
     // Application settings
     'app' => [
         'name' => 'Gaming Calls',
-        'version' => '1.0.11',
+        'version' => $grapeVersion,
         // Padrao seguro: nao mostra detalhes de erro. Para depurar:
         //   set APP_DEBUG=1   (antes de iniciar o servidor)
         'debug' => (bool) getenv('APP_DEBUG'),

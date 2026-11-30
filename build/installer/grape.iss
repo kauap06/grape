@@ -7,7 +7,7 @@
 #define MyAppId "{{5B4C7C2E-6F5D-4B8A-9E1A-2D7F3C6B9A10}}"
 
 #ifndef MyAppVersion
-  #define MyAppVersion "1.0.11"
+  #define MyAppVersion "1.0.12"
 #endif
 #ifndef PayloadDir
   #define PayloadDir "..\..\dist\Grape"
@@ -108,6 +108,12 @@ Name: "{autodesktop}\{#MyAppName}"; Filename: "{app}\{#MyAppExeName}"; WorkingDi
 Filename: "{app}\{#MyAppExeName}"; Description: "Abrir o Grape"; WorkingDir: "{app}"; Flags: nowait postinstall skipifsilent
 
 [Code]
+procedure CurStepChanged(CurStep: TSetupStep);
+begin
+  if CurStep = ssPostInstall then
+    SaveStringToFile(ExpandConstant('{app}\.payload-version'), '{#MyAppVersion}' + #13#10, False);
+end;
+
 function PrepareToInstall(var NeedsRestart: Boolean): String;
 begin
   if FindWindowByWindowName('Grape') <> 0 then

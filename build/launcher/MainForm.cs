@@ -11,6 +11,7 @@ using System.Threading.Tasks;
 using System.Windows.Forms;
 using Microsoft.Web.WebView2.Core;
 using Microsoft.Web.WebView2.WinForms;
+using Grape.Update;
 
 namespace Grape.Launcher
 {
@@ -708,6 +709,7 @@ namespace Grape.Launcher
         private PictureBox _logo;
         private Label _appName;
         private RoundedButton _certButton;
+        private Label _updateStatus;
         private WindowButton _minButton;
         private WindowButton _maxButton;
         private WindowButton _closeButton;
@@ -733,6 +735,13 @@ namespace Grape.Launcher
         private string _failedRemoteUri;
         private bool _remoteNavigationCancelled;
         private string _certificateErrorDetail;
+        private UpdateManager _updateManager;
+        private UpdateToast _updateToast;
+        private UpdatePhase _updatePhase = UpdatePhase.Idle;
+        private bool _updateToastDismissedByUser;
+        private bool _failureNoticeShown;
+        private string _pendingFailureNotice;
+        private Timer _noticeTimer;
 
         public MainForm(LauncherContext context)
         {
@@ -839,6 +848,13 @@ namespace Grape.Launcher
             _appName.MouseDown += TitleMouseDown;
             _titleBar.Controls.Add(_appName);
 
+            _updateStatus = Theme.Label("", 8.5f, Theme.Muted, false);
+            _updateStatus.TextAlign = ContentAlignment.MiddleRight;
+            _updateStatus.Cursor = Cursors.Hand;
+            _updateStatus.Visible = false;
+            _updateStatus.Click += OnUpdateStatusClicked;
+            _titleBar.Controls.Add(_updateStatus);
+
             _certButton = (RoundedButton)Theme.Secondary("Instalar certificado", Theme.Border);
             _certButton.CornerRadius = 8;
             _certButton.Font = Theme.Ui(8.5f);
@@ -877,6 +893,9 @@ namespace Grape.Launcher
             _maxButton.SetBounds(right - 88, 0, 44, height);
             _minButton.SetBounds(right - 132, 0, 44, height);
             _certButton.SetBounds(Math.Max(16, right - 132 - 12 - 174), Math.Max(0, (height - 24) / 2), 174, 24);
+            int statusRight = _certButton.Visible ? _certButton.Left - 12 : right - 144;
+            int statusWidth = Math.Min(220, Math.Max(0, statusRight - 220));
+            _updateStatus.SetBounds(Math.Max(200, statusRight - statusWidth), 0, Math.Max(120, statusWidth), height);
             _logo.SetBounds(16, Math.Max(0, (height - TitleBarLogoSize) / 2), TitleBarLogoSize, TitleBarLogoSize);
             _appName.SetBounds(36, -3, 260, Math.Max(20, height - 6));
         }
@@ -1041,6 +1060,7 @@ namespace Grape.Launcher
                 if (_closing) return;
                 ShowStage(StartupStage.OpeningApplication, "Carregando a interface do Grape");
                 NavigateApp();
+                StartUpdateCheck();
             }
             catch (Exception ex)
             {
@@ -1584,6 +1604,7 @@ namespace Grape.Launcher
             if (_certButton == null) return;
             bool show = _context.CertificateKnown && !_context.CertificateInstalled;
             _certButton.Visible = show;
+            LayoutTitleBar();
         }
 
         private void ShowLoading(string text)
@@ -1691,6 +1712,263 @@ namespace Grape.Launcher
             return value.Substring(0, Math.Max(0, max - 3)) + "...";
         }
 
+
+        private void StartUpdateCheck()
+        {
+            if (_closing || _updateManager != null) return;
+            if (HasNoUpdateArgument())
+            {
+                Log.Write("Automatic updates disabled by command line.");
+                return;
+            }
+
+            try
+            {
+                UpdateState prior = UpdateState.Load();
+                if (prior != null && (String.Equals(prior.Status, "failed", StringComparison.OrdinalIgnoreCase) ||
+                    String.Equals(prior.Status, "recovery_failed", StringComparison.OrdinalIgnoreCase)) &&
+                    !prior.NoticeShown && !String.IsNullOrWhiteSpace(prior.LastError))
+                {
+                    _pendingFailureNotice = prior.LastError;
+                }
+            }
+            catch (Exception ex) { Log.Exception("Could not read previous update state", ex); }
+
+            try
+            {
+                _updateManager = new UpdateManager(_context.Root);
+                _updateManager.StatusChanged += OnUpdateStatusChanged;
+                _updateToast = new UpdateToast(this);
+                _updateToast.PrimaryClicked += OnUpdatePrimaryClicked;
+                _updateToast.SecondaryClicked += OnUpdateSecondaryClicked;
+                _updateToast.NotesClicked += OnUpdateNotesClicked;
+                _updateManager.Start();
+                Log.Write("Background update check started.");
+                if (!String.IsNullOrWhiteSpace(_pendingFailureNotice))
+                {
+                    _noticeTimer = new Timer();
+                    _noticeTimer.Interval = 4000;
+                    _noticeTimer.Tick += delegate
+                    {
+                        _noticeTimer.Stop();
+                        _noticeTimer.Dispose();
+                        _noticeTimer = null;
+                        ShowPendingFailureNotice();
+                    };
+                    _noticeTimer.Start();
+                }
+            }
+            catch (Exception ex)
+            {
+                Log.Exception("Could not start update manager", ex);
+                if (_updateManager != null) { try { _updateManager.Dispose(); } catch { } _updateManager = null; }
+                if (_updateToast != null) { try { _updateToast.Dispose(); } catch { } _updateToast = null; }
+            }
+        }
+
+        private static bool HasNoUpdateArgument()
+        {
+            string[] args = Environment.GetCommandLineArgs();
+            foreach (string arg in args)
+            {
+                if (String.Equals(arg, "--no-update", StringComparison.OrdinalIgnoreCase) ||
+                    String.Equals(arg, "--no-updates", StringComparison.OrdinalIgnoreCase)) return true;
+            }
+            return false;
+        }
+
+        private void OnUpdateStatusChanged(object sender, UpdateStatusEventArgs e)
+        {
+            if (_closing || IsDisposed || Disposing || e == null) return;
+            try { BeginInvoke(new Action<UpdateStatusEventArgs>(ApplyUpdateStatus), new object[] { e }); }
+            catch { }
+        }
+
+        private void ApplyUpdateStatus(UpdateStatusEventArgs e)
+        {
+            if (_closing || IsDisposed || e == null) return;
+            _updatePhase = e.Phase;
+            switch (e.Phase)
+            {
+                case UpdatePhase.Checking:
+                    _updateToastDismissedByUser = false;
+                    SetUpdateStatusText("Verificando atualizações...", Theme.Muted);
+                    break;
+
+                case UpdatePhase.Downloading:
+                    int percent = e.Total <= 0 ? 0 : (int)Math.Min(100, Math.Round(e.Downloaded * 100.0 / e.Total));
+                    SetUpdateStatusText("Baixando atualização " + percent.ToString("%"), Theme.Muted);
+                    if (_updateToast != null && !_updateToastDismissedByUser && !_failureNoticeShown)
+                        _updateToast.ShowDownloading(e.Manifest, e.Downloaded, e.Total);
+                    break;
+
+                case UpdatePhase.Ready:
+                    _pendingFailureNotice = null;
+                    _failureNoticeShown = false;
+                    _updateToastDismissedByUser = false;
+                    SetUpdateStatusText("Atualização pronta", Theme.Success);
+                    if (_updateToast != null) _updateToast.ShowReady(e.Manifest);
+                    break;
+
+                case UpdatePhase.Launching:
+                    SetUpdateStatusText("Reiniciando para atualizar...", Theme.Warning);
+                    if (_updateToast != null) _updateToast.ShowLaunching(e.Manifest);
+                    break;
+
+                case UpdatePhase.Failed:
+                    _pendingFailureNotice = null;
+                    _updateToastDismissedByUser = false;
+                    SetUpdateStatusText("Falha na atualização", Theme.Danger);
+                    if (_updateToast != null) _updateToast.ShowFailed(e.Error, false);
+                    MarkFailureNoticeShown();
+                    break;
+
+                case UpdatePhase.NoUpdate:
+                    if (!String.IsNullOrWhiteSpace(_pendingFailureNotice))
+                    {
+                        ShowPendingFailureNotice();
+                        break;
+                    }
+                    if (_failureNoticeShown) break;
+                    SetUpdateStatusText(String.Empty, Theme.Muted);
+                    if (_updateToast != null) _updateToast.HideToast();
+                    break;
+            }
+        }
+
+        private void SetUpdateStatusText(string text, Color color)
+        {
+            if (_updateStatus == null) return;
+            _updateStatus.Text = text ?? String.Empty;
+            _updateStatus.ForeColor = color;
+            _updateStatus.Visible = !String.IsNullOrEmpty(text);
+            LayoutTitleBar();
+        }
+
+        private void OnUpdateStatusClicked(object sender, EventArgs e)
+        {
+            if (_closing || _updateManager == null || _updateToast == null) return;
+            try
+            {
+                if (_updatePhase == UpdatePhase.Ready)
+                {
+                    _updateToastDismissedByUser = false;
+                    _updateToast.ShowReady(_updateManager.Manifest);
+                }
+                else if (_updatePhase == UpdatePhase.Downloading)
+                {
+                    _updateToastDismissedByUser = false;
+                    UpdateState state = _updateManager.State;
+                    UpdateManifest manifest = _updateManager.Manifest;
+                    long total = state == null ? 0 : state.InstallerSize;
+                    long downloaded = state == null ? 0 : state.DownloadedBytes;
+                    _updateToast.ShowDownloading(manifest, downloaded, total);
+                }
+                else if (_updatePhase == UpdatePhase.Failed)
+                {
+                    UpdateState state = _updateManager.State;
+                    _updateToast.ShowFailed(state == null ? "Não foi possível atualizar o Grape." : state.LastError, false);
+                }
+            }
+            catch (Exception ex) { Log.Exception("Could not show update notification", ex); }
+        }
+
+        private void OnUpdatePrimaryClicked(object sender, EventArgs e)
+        {
+            if (_closing || _updateToast == null) return;
+            if (_updatePhase == UpdatePhase.Ready)
+            {
+                InstallUpdateNow();
+                return;
+            }
+            if (_updatePhase == UpdatePhase.Failed)
+            {
+                _updateToast.HideToast();
+                return;
+            }
+            _updateToastDismissedByUser = true;
+            _updateToast.HideToast();
+            if (_updatePhase == UpdatePhase.Downloading) SetUpdateStatusText("Baixando atualização em segundo plano", Theme.Muted);
+        }
+
+        private void OnUpdateSecondaryClicked(object sender, EventArgs e)
+        {
+            if (_closing || _updateToast == null) return;
+            if (_updatePhase == UpdatePhase.Failed)
+            {
+                OpenUpdateLogs();
+                return;
+            }
+            _updateToastDismissedByUser = true;
+            _updateToast.HideToast();
+        }
+
+        private void OnUpdateNotesClicked(object sender, EventArgs e)
+        {
+            if (_closing || _updateManager == null) return;
+            if (_updatePhase == UpdatePhase.Failed) { OpenUpdateLogs(); return; }
+            _updateManager.OpenReleaseNotes();
+        }
+
+        private void InstallUpdateNow()
+        {
+            if (_closing || _updateManager == null || _updateToast == null) return;
+            UpdateManifest manifest = _updateManager.Manifest;
+            try
+            {
+                _updateToast.ShowLaunching(manifest);
+                _updateManager.LaunchUpdater();
+                Log.Write("Updater launched; closing the launcher to let the installer run.");
+                Close();
+            }
+            catch (Exception ex)
+            {
+                Log.Exception("Could not install update", ex);
+                UpdateException update = ex as UpdateException;
+                string message = update == null ? "Não foi possível iniciar a atualização." : update.UserMessage;
+                if (_updateToast != null) _updateToast.ShowFailed(message, false);
+                SetUpdateStatusText("Falha na atualização", Theme.Danger);
+                MarkFailureNoticeShown();
+            }
+        }
+
+        private void ShowPendingFailureNotice()
+        {
+            if (_closing || _failureNoticeShown || _updateToast == null || String.IsNullOrWhiteSpace(_pendingFailureNotice)) return;
+            _failureNoticeShown = true;
+            SetUpdateStatusText("Falha na atualização", Theme.Danger);
+            _updateToast.ShowFailed(_pendingFailureNotice, false);
+            MarkFailureNoticeShown();
+        }
+
+        private void MarkFailureNoticeShown()
+        {
+            try
+            {
+                UpdateState state = UpdateState.Load();
+                if (state != null && (String.Equals(state.Status, "failed", StringComparison.OrdinalIgnoreCase) ||
+                    String.Equals(state.Status, "recovery_failed", StringComparison.OrdinalIgnoreCase)))
+                {
+                    state.NoticeShown = true;
+                    state.Save();
+                }
+            }
+            catch (Exception ex) { Log.Exception("Could not mark update notice", ex); }
+        }
+
+        private void OpenUpdateLogs()
+        {
+            try
+            {
+                Directory.CreateDirectory(UpdateProtocol.UpdateLogsDir);
+                Process.Start(new ProcessStartInfo(UpdateProtocol.UpdateLogsDir) { UseShellExecute = true });
+            }
+            catch (Exception ex)
+            {
+                Log.Exception("Could not open update logs", ex);
+                try { _context.OpenLogs(); } catch { }
+            }
+        }
         private async void OnFormClosing(object sender, FormClosingEventArgs e)
         {
             Log.Write("Close requested: reason=" + e.CloseReason + "; allowClose=" + _allowClose + "; closing=" + _closing);
@@ -1703,6 +1981,9 @@ namespace Grape.Launcher
             e.Cancel = true;
             if (_closing) return;
             _closing = true;
+            try { if (_noticeTimer != null) { _noticeTimer.Stop(); _noticeTimer.Dispose(); _noticeTimer = null; } } catch { }
+            try { if (_updateToast != null) _updateToast.HideToast(); } catch { }
+            try { if (_updateManager != null) _updateManager.Dispose(); } catch { }
             try { if (_startupCts != null) _startupCts.Cancel(); } catch { }
             if (_closeButton != null) _closeButton.Enabled = false;
             if (_minButton != null) _minButton.Enabled = false;
@@ -1719,6 +2000,8 @@ namespace Grape.Launcher
         {
             Log.Write("Form closed: reason=" + e.CloseReason);
             try { if (_shareIndicatorHider != null) _shareIndicatorHider.Dispose(); } catch { }
+            try { if (_updateToast != null) _updateToast.Dispose(); } catch { }
+            try { if (_updateManager != null) _updateManager.Dispose(); } catch { }
             try { if (_loading != null) _loading.Stop(); } catch { }
             try { if (_startupCts != null) _startupCts.Dispose(); } catch { }
             try { if (_tips != null) _tips.Dispose(); } catch { }

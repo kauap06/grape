@@ -27,15 +27,27 @@ if (-not $iscc) {
     throw "Inno Setup 6 não encontrado. Instale com: winget install --id JRSoftware.InnoSetup -e"
 }
 
-if (-not (Test-Path -LiteralPath (Join-Path $Source "Grape.exe"))) {
-    throw "Payload não encontrado em $Source. Gere o pacote com build\package.ps1 primeiro."
+foreach ($required in @("Grape.exe", "GrapeUpdater.exe", "VERSION")) {
+    if (-not (Test-Path -LiteralPath (Join-Path $Source $required))) {
+        throw "Payload incompleto em ${Source}: falta $required. Gere o pacote com build\package.ps1 primeiro."
+    }
+}
+if (Test-Path -LiteralPath (Join-Path $Source "config\local.php")) {
+    throw "O payload contém config\local.php. Esse arquivo é dado do usuário e não pode entrar no instalador."
 }
 
 if ([string]::IsNullOrWhiteSpace($Version)) {
-    $fileVersion = (Get-Item -LiteralPath (Join-Path $Source "Grape.exe")).VersionInfo.FileVersion
-    if ($fileVersion -match "^([0-9]+\.[0-9]+\.[0-9]+)") { $Version = $Matches[1] }
-    else { $Version = "1.0.1" }
+    $versionPath = Join-Path $root "VERSION"
+    if (Test-Path -LiteralPath $versionPath) {
+        $Version = (Get-Content -LiteralPath $versionPath -Raw).Trim()
+    }
+    if ([string]::IsNullOrWhiteSpace($Version)) {
+        $fileVersion = (Get-Item -LiteralPath (Join-Path $Source "Grape.exe")).VersionInfo.FileVersion
+        if ($fileVersion -match "^([0-9]+\.[0-9]+\.[0-9]+)") { $Version = $Matches[1] }
+        else { $Version = "1.0.12" }
+    }
 }
+if ($Version -notmatch '^\d+\.\d+\.\d+$') { throw "Versão inválida: $Version" }
 
 if (-not $SkipAssets) {
     Write-Host "Gerando imagens do instalador..."

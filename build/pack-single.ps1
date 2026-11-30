@@ -2,7 +2,7 @@
 param(
     [string]$Source = "",
     [string]$Output = "",
-    [string]$Version = "1.0.11",
+    [string]$Version = "",
     [switch]$SkipCompile,
     [switch]$KeepPayload,
     [ValidateSet("Optimal", "Fastest")]
@@ -23,8 +23,15 @@ $manifest = Join-Path $scriptDir "launcher\app.manifest"
 $iconPath = Join-Path $scriptDir "grape.ico"
 $zipPath = Join-Path $scriptDir "sfx-payload.zip"
 
+if ([string]::IsNullOrWhiteSpace($Version)) {
+    $versionPath = Join-Path $root "VERSION"
+    if (-not (Test-Path -LiteralPath $versionPath)) { throw "VERSION não encontrado: $versionPath" }
+    $Version = (Get-Content -LiteralPath $versionPath -Raw).Trim()
+}
+if ($Version -notmatch '^\d+\.\d+\.\d+$') { throw "Versão inválida: $Version" }
 if (-not (Test-Path -LiteralPath (Join-Path $Source "Grape.exe"))) { throw "Pacote portátil não encontrado em: $Source" }
 if (-not (Test-Path -LiteralPath (Join-Path $Source "runtime\webview2\msedgewebview2.exe"))) { throw "Runtime WebView2 ausente do pacote: $Source" }
+if (-not (Test-Path -LiteralPath (Join-Path $Source "GrapeUpdater.exe"))) { throw "GrapeUpdater.exe ausente do pacote: $Source" }
 if (-not (Test-Path -LiteralPath $bootstrapSource)) { throw "Fonte do inicializador não encontrada: $bootstrapSource" }
 
 $cscCandidates = @(
