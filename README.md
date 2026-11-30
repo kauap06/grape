@@ -1,6 +1,6 @@
 # Grape
 
-O Grape é um aplicativo para conversar por voz e vídeo, compartilhar a tela e trocar mensagens com um grupo pequeno. Ele funciona em salas privadas: uma pessoa hospeda a sala no próprio computador e as outras entram pelo navegador, usando a mesma rede Radmin VPN ou a mesma rede local.
+O [Grape](https://grapeapp06.github.io/grape/) é um aplicativo para conversar por voz e vídeo, compartilhar a tela e trocar mensagens com um grupo pequeno. Ele funciona em salas privadas: uma pessoa hospeda a sala no próprio computador e as outras entram pelo navegador, usando a mesma rede Radmin VPN ou a mesma rede local.
 
 O aplicativo é distribuído em um arquivo único, `Grape.exe`. Ele já inclui o servidor e o banco de dados que usa. Não é preciso instalar um servidor à parte nem criar uma conta.
 
