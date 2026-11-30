@@ -1582,7 +1582,8 @@ body.is-compact .viewing .user-avatar.is-stack > .user-avatar {
    ============================================ */
 .settings-modal {
   max-width: 560px;
-  height: min(640px, 90vh);
+  height: auto;
+  max-height: min(640px, 90vh);
   display: flex;
   flex-direction: column;
   overflow: hidden;
@@ -2035,105 +2036,96 @@ body.is-compact .multi-empty strong { color: var(--text); }
    Seletores rápidos de dispositivo / transmissão
    ============================================ */
 .dock-pair {
-  --control-accent: #f29ada;
-  --control-border: rgba(200, 125, 255, 0.48);
-  --control-glow: rgba(189, 98, 255, 0.3);
+  --control-size: 48px;
+  --control-caret: 24px;
   position: relative;
   display: flex;
   align-items: stretch;
   gap: 0;
   flex-shrink: 0;
-  width: 50px;
-  height: 48px;
+  width: calc(var(--control-size) + var(--control-caret) + 2px);
+  height: var(--control-size);
   overflow: hidden;
-  border: 1px solid var(--control-border);
+  border: 1px solid var(--line-2);
   border-radius: 12px;
-  background: linear-gradient(145deg, rgba(47, 25, 78, 0.88), rgba(24, 15, 46, 0.72));
-  box-shadow: inset 0 0 12px rgba(190, 100, 255, 0.08), 0 6px 16px -8px var(--control-glow);
-  -webkit-backdrop-filter: blur(12px) saturate(120%);
-  backdrop-filter: blur(12px) saturate(120%);
-  transition: border-color var(--transition-fast), box-shadow var(--transition-fast), background var(--transition-fast);
+  background: var(--panel-2);
+  transition: border-color var(--transition-fast), background var(--transition-fast);
 }
-.dock-screen-pair {
-  --control-accent: #65e8ef;
-  --control-border: rgba(83, 186, 255, 0.48);
-  --control-glow: rgba(60, 182, 255, 0.3);
-  background: linear-gradient(145deg, rgba(16, 38, 68, 0.88), rgba(11, 23, 46, 0.74));
-  box-shadow: inset 0 0 12px rgba(70, 180, 255, 0.08), 0 6px 16px -8px var(--control-glow);
-}
+.dock-screen-pair { background: var(--panel-2); }
 .dock-pair:hover,
 .dock-pair:focus-within {
-  border-color: var(--control-accent);
-  box-shadow: inset 0 0 14px rgba(255, 255, 255, 0.06), 0 8px 20px -8px var(--control-glow);
+  border-color: var(--line-strong);
+  background: var(--panel-3);
 }
+/* Com uma única fonte de tela, a seta some e o grupo volta a ser quadrado. */
+.dock-pair:has(.dock-caret[hidden]) { width: var(--control-size); }
+.dock-pair:has(.dock-caret[hidden]) .dock-btn { flex: 1 1 auto; width: auto; }
 /* Ação principal e seta continuam dois controles acessíveis, com uma só forma. */
 .dock-pair .dock-btn {
-  flex: 1 1 auto;
-  width: auto;
+  flex: 0 0 var(--control-size);
+  width: var(--control-size);
   min-width: 0;
   height: 100%;
   border: 0;
   border-radius: 0;
   background: transparent;
   box-shadow: none;
-  color: var(--control-accent);
+  color: var(--text);
 }
 .dock-pair .dock-btn:hover {
-  background: rgba(255, 255, 255, 0.07);
+  background: rgba(255, 255, 255, 0.06);
   border-color: transparent;
 }
 .dock-pair .dock-btn:active,
-.dock-caret:active { filter: brightness(1.2); }
+.dock-caret:active { filter: brightness(1.15); }
 .dock-pair .dock-btn:focus-visible,
 .dock-caret:focus-visible {
-  outline: 2px solid var(--control-accent);
+  outline: 2px solid var(--line-strong);
   outline-offset: -3px;
 }
 .dock-caret {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 16px;
+  width: var(--control-caret);
   height: 100%;
   align-self: stretch;
   flex-shrink: 0;
   padding: 0;
   border: 0;
-  border-left: 1px solid var(--control-border);
+  border-left: 1px solid var(--line-2);
   border-radius: 0;
   background: transparent;
-  color: var(--control-accent);
+  color: var(--text-2);
   cursor: pointer;
   transition: background var(--transition-fast), color var(--transition-fast), filter var(--transition-fast);
 }
 .dock-caret svg { width: 10px; height: 10px; }
 .dock-caret:hover,
 .dock-caret[aria-expanded="true"] {
-  background: rgba(255, 255, 255, 0.1);
-  color: var(--control-accent);
+  background: rgba(255, 255, 255, 0.08);
+  color: var(--text);
 }
-#toggle-mic-btn[aria-pressed="true"],
-#toggle-camera-btn[aria-pressed="true"] {
-  background: rgba(229, 91, 190, 0.18);
+/* O estado mudo muda só o ícone: o fundo continua discreto como os demais. */
+.dock-pair #toggle-mic-btn[aria-pressed="true"],
+.dock-pair #toggle-camera-btn[aria-pressed="true"] {
+  background: transparent;
   border-color: transparent;
-  color: #ff9bdd;
+  color: var(--danger-text);
 }
-#toggle-mic-btn.host-muted {
-  background: rgba(229, 169, 61, 0.14);
+.dock-pair #toggle-mic-btn.host-muted {
+  background: transparent;
   color: var(--color-accent-warning, #e5a93d);
 }
 #toggle-screen-btn[aria-pressed="true"],
 #toggle-screen-btn[aria-pressed="true"]:hover {
-  background: rgba(70, 220, 230, 0.18);
+  background: transparent;
   border-color: transparent;
   color: #8bfaff;
 }
 body.is-compact .dock-pair {
   border-color: var(--min-line);
   background: var(--min-surface);
-  box-shadow: none;
-  -webkit-backdrop-filter: none;
-  backdrop-filter: none;
 }
 #switch-screen-btn[hidden] { display: none; }
 
@@ -2195,8 +2187,15 @@ body.is-compact .dock-pair {
   line-height: 1.55;
 }
 
+@media (max-height: 760px) and (min-width: 901px) {
+  .dock-pair { --control-size: 44px; --control-caret: 22px; }
+}
+@media (max-width: 700px) {
+  .dock-pair { --control-size: 44px; --control-caret: 22px; }
+}
 @media (max-width: 480px) {
-  .dock-pair { gap: 0; }
+  .dock-pair { --control-size: 40px; --control-caret: 20px; }
+  .dock-pair .dock-btn svg { width: 18px; height: 18px; }
 }
 
 /* ============================================
@@ -2227,14 +2226,4 @@ body.is-compact .dock-pair {
 @keyframes grape-marquee {
   0%, 12% { transform: translateX(0); }
   88%, 100% { transform: translateX(var(--marquee-distance, 0px)); }
-}
-@media (prefers-reduced-motion: reduce) {
-  .marquee-track {
-    animation: none !important;
-    transform: none !important;
-  }
-  .call-name.is-marquee,
-  .person-name.is-marquee,
-  .viewing-name.is-marquee,
-  .grid-name.is-marquee { text-overflow: ellipsis; }
 }

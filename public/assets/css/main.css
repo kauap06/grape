@@ -427,15 +427,12 @@ a:hover { color: #fff; }
 /* Seções de configuração (compartilhado entre as páginas) */
 .device-selectors {
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-template-columns: minmax(0, 1fr);
   gap: 12px;
   margin-bottom: var(--space-md);
 }
 .device-selectors > * { min-width: 0; }
 .device-selectors > .form-group { margin-bottom: 0; }
-@media (max-width: 560px) {
-  .device-selectors { grid-template-columns: minmax(0, 1fr); }
-}
 
 .settings-section {
   margin-bottom: var(--space-xl);
@@ -714,15 +711,52 @@ a:hover { color: #fff; }
   to { transform: rotate(360deg); }
 }
 
-/* Reduced motion — respeita preferência do sistema */
+/* Reduced motion — regra global, inclusive para janelas nativas do Windows */
 @media (prefers-reduced-motion: reduce) {
   *,
   *::before,
   *::after {
     animation-duration: 0.01ms !important;
+    animation-delay: 0ms !important;
     animation-iteration-count: 1 !important;
     transition-duration: 0.01ms !important;
+    transition-delay: 0ms !important;
+    scroll-behavior: auto !important;
   }
+  .blob,
+  .marquee-track {
+    animation: none !important;
+    transform: none !important;
+  }
+  .call-name.is-marquee,
+  .person-name.is-marquee,
+  .viewing-name.is-marquee,
+  .grid-name.is-marquee { text-overflow: ellipsis; }
+}
+
+/* Assinatura discreta da build, no canto inferior direito */
+.build-signature {
+  position: fixed;
+  right: max(10px, env(safe-area-inset-right));
+  bottom: max(2px, env(safe-area-inset-bottom));
+  z-index: 10;
+  color: var(--color-text-muted);
+  font-family: var(--font-family-mono);
+  font-size: 9px;
+  line-height: 1;
+  letter-spacing: 0.06em;
+  opacity: 0.42;
+  pointer-events: none;
+  user-select: none;
+}
+.theme-room .build-signature {
+  right: 16px;
+  bottom: 3px;
+  z-index: 20;
+  opacity: 0.32;
+}
+@media (max-width: 480px) {
+  .theme-room .build-signature { right: 10px; bottom: 2px; }
 }
 
 /* Utility Classes */

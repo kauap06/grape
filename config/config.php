@@ -8,7 +8,7 @@ return [
     // Application settings
     'app' => [
         'name' => 'Gaming Calls',
-        'version' => '1.0.0',
+        'version' => '1.0.11',
         // Padrao seguro: nao mostra detalhes de erro. Para depurar:
         //   set APP_DEBUG=1   (antes de iniciar o servidor)
         'debug' => (bool) getenv('APP_DEBUG'),

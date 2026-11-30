@@ -836,35 +836,23 @@ async function applySpeakerPreference(deviceId) {
   return applied;
 }
 
-async function ensureDevicePermission(kind) {
-  if (!navigator.mediaDevices?.getUserMedia) {
-    Toast.error('Este navegador não permite acessar câmera e microfone');
-    return false;
+function deviceSwitchErrorMessage(kind, error) {
+  if (error?.name === 'NotAllowedError' || error?.name === 'SecurityError') {
+    return kind === 'audio'
+      ? 'Permita o acesso ao microfone para trocar de dispositivo'
+      : 'Permita o acesso à câmera para trocar de dispositivo';
   }
-  try {
-    const devices = await Devices.enumerate();
-    const list = kind === 'audio' ? devices.microphones : devices.cameras;
-    const activeTrack = kind === 'audio'
-      ? state.localStream?.getAudioTracks()[0]
-      : state.localStream?.getVideoTracks()[0];
-    // Uma faixa ativa já representa autorização deste tipo de dispositivo.
-    // Não abra outra captura só porque a outra mídia ainda não foi permitida.
-    if (activeTrack?.readyState === 'live' || (list.length > 0 && list.every(device => device.hasLabel))) return true;
-  } catch (e) {
-    Logger.warn('Não foi possível verificar permissões de dispositivo:', e);
+  if (error?.name === 'NotReadableError' || error?.name === 'TrackStartError') {
+    return kind === 'audio'
+      ? 'O microfone está em uso por outro aplicativo'
+      : 'A câmera está em uso por outro aplicativo';
   }
-
-  // Primeiro acesso: solicitar apenas o tipo escolhido. O navegador apresenta
-  // seu diálogo normal, sem fechar nem substituir as faixas já ativas.
-  try {
-    const stream = await navigator.mediaDevices.getUserMedia(kind === 'audio' ? { audio: true } : { video: true });
-    stream.getTracks().forEach(track => track.stop());
-    return true;
-  } catch (e) {
-    Logger.warn('Permissão de dispositivo não concedida:', e);
-    Toast.error(kind === 'audio' ? 'Permita o acesso ao microfone para escolher um dispositivo' : 'Permita o acesso à câmera para escolher um dispositivo');
-    return false;
+  if (error?.name === 'OverconstrainedError' || error?.name === 'NotFoundError') {
+    return kind === 'audio'
+      ? 'O microfone escolhido não está mais disponível'
+      : 'A câmera escolhida não está mais disponível';
   }
+  return kind === 'audio' ? 'Não foi possível trocar o microfone' : 'Não foi possível trocar a câmera';
 }
 
 const deviceSwitchRevisions = { audio: 0, video: 0 };
@@ -967,7 +955,7 @@ async function switchInputDevice(kind, deviceId) {
     await restoreSenders();
     stopReplacement();
     if (revision === deviceSwitchRevisions[kind]) {
-      Toast.error(kind === 'audio' ? 'Não foi possível trocar o microfone' : 'Não foi possível trocar a câmera');
+      Toast.error(deviceSwitchErrorMessage(kind, e));
     }
     return false;
   }
@@ -1015,8 +1003,10 @@ async function toggleDeviceMenu(kind, anchor) {
   }
   closePersonMenu();
   closeMultiPicker();
-  if (!await ensureDevicePermission(kind)) return;
+  // Abrir o seletor apenas lê a lista. A captura só é aberta ao trocar de fato,
+  // reutilizando a permissão já concedida na entrada da sala quando existir.
   await refreshMediaDevices();
+  updateDeviceButtons();
   renderDeviceMenu(kind);
   positionDeviceMenu(anchor);
   elements.deviceMenu.dataset.kind = kind;
@@ -1070,7 +1060,7 @@ function renderDeviceMenu(kind) {
   if (!list.length) {
     const empty = document.createElement('p');
     empty.className = 'device-menu-empty';
-    empty.textContent = 'Nenhum dispositivo visível. Libere o acesso nas permissões do site.';
+    empty.textContent = 'Nenhum dispositivo encontrado. Verifique se ele está conectado.';
     menu.appendChild(empty);
   }
 
@@ -1125,7 +1115,6 @@ async function handleDeviceMenuClick(e) {
 
 async function chooseQuickDevice(kind, deviceId) {
   const meta = quickDeviceMeta(kind);
-  if (!await ensureDevicePermission(kind)) return;
   await refreshMediaDevices();
   const previous = Storage.get('devices', {});
   if ((previous[meta.key] || '') === deviceId) {
@@ -2358,6 +2347,10 @@ async function initializeLocalMedia() {
   startLocalAudioMonitor();
   // Aplica a saída preferida também ao áudio que já estava tocando.
   applySpeakerPreference(Storage.get('devices', {}).speakerId || '');
+  // Depois da autorização a lista muda de nomes genéricos para os nomes reais.
+  // Atualiza agora para que os seletores usem a permissão recém-concedida.
+  await setupMediaDevices();
+  updateDeviceButtons();
 
   renderAll();
 }
@@ -2365,7 +2358,9 @@ async function initializeLocalMedia() {
 let roomDeviceListenerBound = false;
 
 function handleDeviceChange() {
-  refreshMediaDevices();
+  refreshMediaDevices()
+    .then(updateDeviceButtons)
+    .catch(err => Logger.warn('Falha ao atualizar dispositivos:', err));
 }
 
 async function setupMediaDevices() {
@@ -2669,6 +2664,8 @@ async function startCamera() {
   const stream = await abrirCamera();
   state.localStream.addTrack(stream.getVideoTracks()[0]);
   state.media.cameraMuted = false;
+  await setupMediaDevices();
+  updateDeviceButtons();
 
   // Quem acabou de ligar a câmera quer se ver
   if (state.view.sessionId === state.sessionId && !state.media.screenShare && !state.view.tabPref.has(state.sessionId)) {
