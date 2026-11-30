@@ -174,7 +174,7 @@ $info = @(
     ("Output: " + $outputExe),
     ("SHA256: " + $hash),
     ("Sources SHA256: " + $sourceHash),
-    ("Version: " + "1.0.9"),
+    ("Version: " + "1.0.11"),
     ("Desktop runtime: Microsoft.Web.WebView2 1.0.5314.35 (x64)"),
     ("Architecture: x64")
 )

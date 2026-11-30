@@ -98,11 +98,6 @@ function cacheElements() {
   elements.micSelect = document.getElementById('mic-select');
   elements.speakerSelect = document.getElementById('speaker-select');
   elements.testMediaBtn = document.getElementById('test-media-btn');
-  elements.devicesRefreshBtn = document.getElementById('devices-refresh-btn');
-  elements.devicesSummary = document.getElementById('devices-summary');
-  elements.deviceList = document.getElementById('device-list');
-  elements.devicePermissionRow = document.getElementById('device-permission-row');
-  elements.devicePermissionBtn = document.getElementById('device-permission-btn');
   
   // Settings preferences
   elements.compactMode = document.getElementById('compact-mode');
@@ -176,8 +171,6 @@ function setupEventListeners() {
   elements.settingsCancel.addEventListener('click', () => Modal.close('settings-modal'));
   elements.settingsSave.addEventListener('click', saveSettings);
   elements.testMediaBtn.addEventListener('click', testMediaDevices);
-  elements.devicesRefreshBtn?.addEventListener('click', () => loadDevices({ announce: true }));
-  elements.devicePermissionBtn?.addEventListener('click', requestDevicePermission);
   // Hotplug: atualiza a lista e os seletores sem recarregar a página.
   Devices.subscribe(() => loadDevices());
   elements.maxBitrate.addEventListener('input', (e) => {
@@ -291,7 +284,7 @@ function saveProfile() {
 }
 
 function saveProfileToStorage() {
-  Storage.set('profile', {
+  return Storage.set('profile', {
     displayName: state.displayName,
     avatar: state.avatar,
     preferences: state.preferences,
@@ -316,32 +309,46 @@ function updateAvatarPreview() {
   }
 }
 
+let avatarUploadRevision = 0;
+
 function handleAvatarUpload(e) {
   const file = e.target.files[0];
+  e.target.value = '';
   if (!file) return;
-  
+  const revision = ++avatarUploadRevision;
+
   if (!file.type.startsWith('image/')) {
     Toast.error('Selecione uma imagem válida');
     return;
   }
-  
   if (file.size > 5 * 1024 * 1024) {
     Toast.error('A imagem deve ter no máximo 5 MB');
     return;
   }
-  
+
   const reader = new FileReader();
   reader.onload = async (event) => {
     const reduced = await Utils.shrinkImageDataUrl(event.target.result);
+    if (revision !== avatarUploadRevision) return;
+    if (!reduced) {
+      Toast.error('Não foi possível processar a imagem. Tente outro arquivo');
+      return;
+    }
     state.avatar = { type: 'custom', data: reduced };
     updateAvatarPreview();
-    saveProfileToStorage();
-    Toast.success('Foto atualizada');
+    const stored = saveProfileToStorage();
+    const synced = await Storage.flush();
+    if (revision !== avatarUploadRevision) return;
+    if (!stored || !synced) {
+      Toast.warning('Foto atualizada, mas a persistência local ou online falhou. Tente novamente');
+    } else {
+      Toast.success('Foto atualizada');
+    }
+  };
+  reader.onerror = () => {
+    if (revision === avatarUploadRevision) Toast.error('Não foi possível ler a imagem');
   };
   reader.readAsDataURL(file);
-  
-  // Clear input
-  e.target.value = '';
 }
 
 // ============================================
@@ -356,78 +363,12 @@ function deviceSelection() {
   };
 }
 
-function pluralize(count, singular, plural) {
-  return count === 1 ? singular : plural;
-}
-
-function renderDeviceSummary(devices) {
-  if (!elements.devicesSummary) return;
-  const cameras = devices.cameras.length;
-  const microphones = devices.microphones.length;
-  const speakers = devices.speakers.length;
-  const total = cameras + microphones + speakers;
-  if (!total) {
-    elements.devicesSummary.textContent = 'Nenhum dispositivo visível. Permita o acesso abaixo ou conecte um aparelho.';
-    return;
-  }
-  const parts = [];
-  if (cameras) parts.push(cameras + ' ' + pluralize(cameras, 'câmera', 'câmeras'));
-  if (microphones) parts.push(microphones + ' ' + pluralize(microphones, 'microfone', 'microfones'));
-  if (speakers) parts.push(speakers + ' ' + pluralize(speakers, 'alto-falante', 'alto-falantes'));
-  elements.devicesSummary.textContent = parts.join(', ').replace(/, ([^,]*)$/, ' e $1') + ' ' + pluralize(total, 'disponível', 'disponíveis') + '.';
-}
-
-async function loadDevices(options = {}) {
+async function loadDevices() {
   const selected = deviceSelection();
-  try {
-    const devices = await Devices.enumerate();
-    Devices.populateSelect(elements.cameraSelect, devices.cameras, selected.cameraId);
-    Devices.populateSelect(elements.micSelect, devices.microphones, selected.micId);
-    Devices.populateSelect(elements.speakerSelect, devices.speakers, selected.speakerId);
-    Devices.renderList(elements.deviceList, devices, {
-      cameraId: elements.cameraSelect.value,
-      micId: elements.micSelect.value,
-      speakerId: elements.speakerSelect.value
-    });
-    renderDeviceSummary(devices);
-    if (elements.devicePermissionRow) {
-      elements.devicePermissionRow.hidden = !Devices.needsPermission(devices);
-    }
-    if (options.announce) Toast.success('Lista de dispositivos atualizada');
-  } catch (e) {
-    Logger.error('Falha ao carregar dispositivos:', e);
-    if (elements.devicesSummary) elements.devicesSummary.textContent = 'Não foi possível listar os dispositivos. Tente de novo.';
-  }
-}
-
-// O navegador só revela os nomes depois que o usuário libera o acesso.
-// Pedimos áudio e vídeo separadamente para não perder um pelo outro.
-async function requestDevicePermission() {
-  if (!navigator.mediaDevices?.getUserMedia) {
-    Toast.error('Este navegador não permite acessar câmera e microfone');
-    return;
-  }
-  if (elements.devicePermissionBtn) {
-    elements.devicePermissionBtn.disabled = true;
-    elements.devicePermissionBtn.textContent = 'Liberando…';
-  }
-  let granted = false;
-  for (const constraints of [{ audio: true }, { video: true }]) {
-    try {
-      const stream = await navigator.mediaDevices.getUserMedia(constraints);
-      stream.getTracks().forEach(track => track.stop());
-      granted = true;
-    } catch (e) {
-      Logger.warn('Permissão de dispositivo não concedida:', e);
-    }
-  }
-  await loadDevices();
-  if (elements.devicePermissionBtn) {
-    elements.devicePermissionBtn.disabled = false;
-    elements.devicePermissionBtn.textContent = 'Permitir acesso';
-  }
-  if (granted) Toast.success('Acesso liberado. Nomes dos dispositivos atualizados');
-  else Toast.warning('O acesso não foi liberado. Os nomes podem aparecer de forma genérica');
+  const devices = await Devices.enumerate();
+  Devices.populateSelect(elements.cameraSelect, devices.cameras, selected.cameraId);
+  Devices.populateSelect(elements.micSelect, devices.microphones, selected.micId);
+  Devices.populateSelect(elements.speakerSelect, devices.speakers, selected.speakerId);
 }
 
 // Câmera e microfone são testados separadamente: um aparelho em uso por
@@ -746,6 +687,7 @@ async function createRoom() {
  */
 async function resetUserData() {
   if (!window.confirm('Apagar seus dados salvos? Não dá para desfazer.')) return;
+  avatarUploadRevision++;
 
   const botao = elements.resetDataBtn;
   if (botao) botao.disabled = true;
@@ -793,6 +735,35 @@ function resolveInviteInput(raw) {
   }
 }
 
+async function avatarForInvitation() {
+  const raw = typeof state.avatar === 'string'
+    ? state.avatar
+    : state.avatar?.type === 'custom'
+      ? state.avatar.data
+      : state.avatar
+        ? JSON.stringify(state.avatar)
+        : '';
+  if (!raw || raw.length <= 200 * 1024) return raw;
+  if (!raw.startsWith('data:image/')) return '';
+
+  const reduced = await Utils.shrinkImageDataUrl(raw);
+  if (!reduced) throw new Error('Não foi possível preparar sua foto para o convite');
+  state.avatar = { type: 'custom', data: reduced };
+  saveProfileToStorage();
+  return reduced;
+}
+
+function inviteHandoffHash(currentHash, displayName, avatar) {
+  const params = new URLSearchParams(currentHash || '');
+  if (displayName) params.set('name', displayName);
+  if (location.hostname === 'localhost' || location.hostname === '127.0.0.1') {
+    params.set('home', location.origin + '/');
+  }
+  params.delete('avatar');
+  if (avatar) params.set('avatar', avatar);
+  return params.toString();
+}
+
 async function joinRoom() {
   const target = resolveInviteInput(elements.inviteCode.value);
   const displayName = clampDisplayName(elements.displayName.value.trim() || state.displayName || 'Jogador');
@@ -807,7 +778,15 @@ async function joinRoom() {
   }
 
   if (target.type === 'url') {
-    window.location.href = target.value;
+    try {
+      const destination = new URL(target.value);
+      const avatar = await avatarForInvitation();
+      destination.hash = inviteHandoffHash(destination.hash.slice(1), displayName, avatar);
+      window.location.href = destination.href;
+    } catch (e) {
+      Logger.error('Invite handoff failed:', e);
+      Toast.error(e.message || 'Não foi possível abrir o convite');
+    }
     return;
   }
 
@@ -821,14 +800,14 @@ async function joinRoom() {
   // sala evita consultar o banco local (que pertence a outro computador).
   const remoteRoom = RoomCode.decode(inviteCode);
   if (remoteRoom) {
-    const params = new URLSearchParams();
-    if (displayName) params.set('name', displayName);
-    // Guarda a origem local para "Sair da sala" não terminar na home do host.
-    if (location.hostname === 'localhost' || location.hostname === '127.0.0.1') {
-      params.set('home', location.origin + '/');
+    try {
+      const avatar = await avatarForInvitation();
+      const hash = inviteHandoffHash('', displayName, avatar);
+      window.location.href = RoomCode.joinUrl(remoteRoom) + (hash ? '#' + hash : '');
+    } catch (e) {
+      Logger.error('Invite handoff failed:', e);
+      Toast.error(e.message || 'Não foi possível abrir o convite');
     }
-    const hash = params.toString();
-    window.location.href = RoomCode.joinUrl(remoteRoom) + (hash ? '#' + hash : '');
     return;
   }
   

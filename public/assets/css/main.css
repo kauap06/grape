@@ -425,6 +425,18 @@ a:hover { color: #fff; }
 }
 
 /* Seções de configuração (compartilhado entre as páginas) */
+.device-selectors {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 12px;
+  margin-bottom: var(--space-md);
+}
+.device-selectors > * { min-width: 0; }
+.device-selectors > .form-group { margin-bottom: 0; }
+@media (max-width: 560px) {
+  .device-selectors { grid-template-columns: minmax(0, 1fr); }
+}
+
 .settings-section {
   margin-bottom: var(--space-xl);
 }
@@ -704,7 +716,9 @@ a:hover { color: #fff; }
 
 /* Reduced motion — respeita preferência do sistema */
 @media (prefers-reduced-motion: reduce) {
-  * {
+  *,
+  *::before,
+  *::after {
     animation-duration: 0.01ms !important;
     animation-iteration-count: 1 !important;
     transition-duration: 0.01ms !important;

@@ -3,9 +3,8 @@
  * Grape - Preferencias de interface por navegador
  *
  * As preferencias (nome, avatar, dispositivos, layout, mudo) ficam no
- * localStorage para resposta imediata, e sao espelhadas no banco para
- * sobreviverem a limpeza de cache, troca de origem (localhost <-> IP) e
- * expiracao da sessao.
+ * localStorage para resposta imediata, e sao espelhadas no banco da mesma
+ * origem para sobreviverem a limpeza de cache e expiracao da sessao.
  *
  * A chave e um cookie aleatorio de longa duracao (grape_pref), sem relacao
  * com a sessao: identifica o navegador, nao o usuario. Nao e HttpOnly de
@@ -21,7 +20,7 @@ class Preferences
 {
     public const COOKIE = 'grape_pref';
     private const LIFETIME = 31536000; // 1 ano
-    private const MAX_BYTES = 65536;   // 64 KB
+    private const MAX_BYTES = 2097152; // 2 MB: avatar otimizado + demais preferências
 
     /**
      * Chave do navegador atual. Cria o cookie na primeira visita.

@@ -162,6 +162,44 @@ class Room
         return $this->update(['is_active' => false]);
     }
 
+    /**
+     * Exclui a sala somente se não houver participantes ativos. O lock da linha
+     * serializa esta verificação com Participant::create(), evitando que um join
+     * simultâneo fique órfão ou que uma sala ocupada seja apagada.
+     * Retorna true quando a sala foi excluída (ou já não existia).
+     */
+    public static function deleteIfNoActiveParticipants(int $roomId): bool
+    {
+        $db = Database::getInstance();
+        $db->beginTransaction();
+        try {
+            $roomStmt = $db->prepare("SELECT `id` FROM `rooms` WHERE `id` = ? FOR UPDATE");
+            $roomStmt->execute([$roomId]);
+            if (!$roomStmt->fetch()) {
+                $db->commit();
+                return true;
+            }
+
+            $activeStmt = $db->prepare("SELECT COUNT(*) FROM `room_participants` WHERE `room_id` = ? AND `is_active` = 1");
+            $activeStmt->execute([$roomId]);
+            if ((int)$activeStmt->fetchColumn() > 0) {
+                $db->commit();
+                return false;
+            }
+
+            $deleteStmt = $db->prepare("DELETE FROM `rooms` WHERE `id` = ?");
+            $deleteStmt->execute([$roomId]);
+            $deleted = $deleteStmt->rowCount() > 0;
+            $db->commit();
+            return $deleted;
+        } catch (\Throwable $e) {
+            if ($db->inTransaction()) {
+                $db->rollBack();
+            }
+            throw $e;
+        }
+    }
+
     public function getActiveParticipantCount(): int
     {
         $db = Database::getInstance();

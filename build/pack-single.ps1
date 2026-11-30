@@ -2,7 +2,7 @@
 param(
     [string]$Source = "",
     [string]$Output = "",
-    [string]$Version = "1.0.9",
+    [string]$Version = "1.0.11",
     [switch]$SkipCompile,
     [switch]$KeepPayload,
     [ValidateSet("Optimal", "Fastest")]

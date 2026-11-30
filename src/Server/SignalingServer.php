@@ -39,6 +39,11 @@ class SignalingServer implements MessageComponentInterface
 
     /** @var array<int, int> Contador monotono por sala: descarta eventos fora de ordem */
     protected array $muteSeq = [];
+
+    private const ROOM_DELETION_GRACE_SECONDS = 5.0;
+
+    /** @var array<int, \React\EventLoop\TimerInterface> Exclusões adiadas para permitir reconexão. */
+    protected array $pendingRoomDeletions = [];
     
     /** @var array<int, array{last_ping: int, pong_received: bool}> */
     protected array $connectionHealth = [];
@@ -185,6 +190,11 @@ class SignalingServer implements MessageComponentInterface
 
     protected function handleJoin(ConnectionInterface $conn, array $payload): void
     {
+        if (isset($this->connectionInfo[$conn->resourceId])) {
+            $this->sendError($conn, 'ALREADY_JOINED', 'Esta conexão já está em uma sala');
+            return;
+        }
+
         $roomCode = $payload['room_code'] ?? '';
         $sessionId = $payload['session_id'] ?? '';
         $displayName = trim((string) ($payload['display_name'] ?? 'Anonymous'));
@@ -291,6 +301,7 @@ class SignalingServer implements MessageComponentInterface
             $this->roomConnections[$room->id] = [];
         }
         $this->roomConnections[$room->id][$conn->resourceId] = $conn;
+        $this->cancelRoomDeletion($room->id);
 
         // Notify others in room
         $this->broadcastToRoom($room->id, [
@@ -1010,18 +1021,24 @@ class SignalingServer implements MessageComponentInterface
         $participantId = $info['participant_id'];
         $sessionId = $info['session_id'];
 
-        // Remove from room connections
         if (isset($this->roomConnections[$roomId][$resourceId])) {
             unset($this->roomConnections[$roomId][$resourceId]);
             if (empty($this->roomConnections[$roomId])) {
                 unset($this->roomConnections[$roomId]);
             }
         }
-
-        // Garante que o estado em memória é limpo mesmo se o banco falhar
         unset($this->connectionInfo[$resourceId]);
 
-        // Mark participant as left in database
+        // Uma aba nova pode entrar antes de a antiga fechar. O close atrasado
+        // não pode marcar a conexão substituta como ausente nem apagar sua foto.
+        foreach ($this->roomConnections[$roomId] ?? [] as $remainingId => $unused) {
+            $remaining = $this->connectionInfo[$remainingId] ?? null;
+            if ($remaining && $remaining['participant_id'] === $participantId) {
+                error_log("Ignoring stale close for participant $participantId ($sessionId) in room $roomId");
+                return;
+            }
+        }
+
         try {
             $participant = Participant::findById($participantId);
             if ($participant && $participant->isActive) {
@@ -1032,7 +1049,6 @@ class SignalingServer implements MessageComponentInterface
                 . " em " . $e->getFile() . ":" . $e->getLine());
         }
 
-        // Notify others
         $this->broadcastToRoom($roomId, [
             'type' => 'participant-left',
             'payload' => [
@@ -1042,6 +1058,68 @@ class SignalingServer implements MessageComponentInterface
         ], $resourceId);
 
         error_log("Participant $participantId ($sessionId) left room $roomId");
+        if (empty($this->roomConnections[$roomId])) {
+            $this->scheduleRoomDeletion($roomId);
+        }
+    }
+
+    protected function scheduleRoomDeletion(int $roomId): void
+    {
+        if (!empty($this->roomConnections[$roomId])) {
+            $this->cancelRoomDeletion($roomId);
+            return;
+        }
+        if (isset($this->pendingRoomDeletions[$roomId])) {
+            return;
+        }
+
+        $this->pendingRoomDeletions[$roomId] = $this->loop->addTimer(
+            self::ROOM_DELETION_GRACE_SECONDS,
+            function () use ($roomId) {
+                unset($this->pendingRoomDeletions[$roomId]);
+                $this->finalizeRoomIfEmpty($roomId);
+            }
+        );
+        error_log("Room $roomId empty; deletion scheduled");
+    }
+
+    protected function cancelRoomDeletion(int $roomId): void
+    {
+        if (!isset($this->pendingRoomDeletions[$roomId])) {
+            return;
+        }
+        $this->loop->cancelTimer($this->pendingRoomDeletions[$roomId]);
+        unset($this->pendingRoomDeletions[$roomId]);
+        error_log("Pending deletion cancelled for room $roomId");
+    }
+
+    protected function finalizeRoomIfEmpty(int $roomId): void
+    {
+        if (!empty($this->roomConnections[$roomId])) {
+            $this->cancelRoomDeletion($roomId);
+            return;
+        }
+
+        try {
+            if (!Room::deleteIfNoActiveParticipants($roomId)) {
+                // Um join HTTP pode ainda estar abrindo seu WebSocket. Mantém a
+                // sala e confere novamente em vez de apagar participantes ativos.
+                $this->scheduleRoomDeletion($roomId);
+                return;
+            }
+        } catch (\Throwable $e) {
+            error_log("Failed to delete empty room $roomId: " . $e->getMessage());
+            $this->scheduleRoomDeletion($roomId);
+            return;
+        }
+
+        unset(
+            $this->roomConnections[$roomId],
+            $this->muteStates[$roomId],
+            $this->muteSeq[$roomId],
+            $this->pendingRoomDeletions[$roomId]
+        );
+        error_log("Empty room $roomId deleted");
     }
 
     protected function broadcastToRoom(int $roomId, array $message, ?int $excludeResourceId = null): void

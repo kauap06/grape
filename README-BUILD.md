@@ -93,7 +93,7 @@ instalador) é regenerado a partir do CA local desta máquina na primeira execu�
 ## 5. Executável único (self-extracting)
 
 ```powershell
-powershell -NoProfile -ExecutionPolicy Bypass -File build\pack-single.ps1 -Version 1.0.9
+powershell -NoProfile -ExecutionPolicy Bypass -File build\pack-single.ps1 -Version 1.0.11
 ```
 
 Saída: `dist\Grape.exe` (aprox. 436 MB) e `dist\Grape.txt` com versão, tamanho e SHA-256.

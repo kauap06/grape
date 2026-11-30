@@ -331,8 +331,8 @@ const Storage = {
   prefix: 'gaming_calls_',
 
   // Preferências vindas do banco (injetadas pelo servidor em APP_CONFIG).
-  // Servem de fallback quando o localStorage está vazio: assim elas sobrevivem
-  // à limpeza de cache e à troca de origem (localhost <-> IP do Radmin).
+  // Servem de fallback quando o localStorage está vazio na mesma origem.
+  // Convites para outra origem usam uma transferência explícita no fragmento.
   // Normaliza para objeto: o PHP envia [] quando não há nada salvo, e um array
   // descartaria as chaves string no JSON.stringify.
   server: (window.APP_CONFIG.preferences && !Array.isArray(window.APP_CONFIG.preferences))
@@ -351,13 +351,15 @@ const Storage = {
   },
 
   set(key, value) {
+    let stored = false;
     try {
       localStorage.setItem(this.prefix + key, JSON.stringify(value));
+      stored = true;
     } catch (e) {
       Logger.error('Storage set error:', e);
     }
     this.sync(key, value);
-    return true;
+    return stored;
   },
 
   // Espelha no banco, agrupando gravações próximas numa única requisição.
@@ -367,17 +369,31 @@ const Storage = {
     this.timer = setTimeout(() => this.flush(), 400);
   },
 
-  flush() {
+  async flush() {
+    clearTimeout(this.timer);
+    this.timer = null;
     const token = window.APP_CONFIG.csrfToken;
-    if (!token) return;
+    if (!token) return false;
     try {
-      fetch(window.APP_CONFIG.baseUrl + '/api/preferences.php', {
+      const body = JSON.stringify(this.server);
+      const response = await fetch(window.APP_CONFIG.baseUrl + '/api/preferences.php', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', 'X-CSRF-TOKEN': token },
         credentials: 'same-origin',
-        body: JSON.stringify(this.server)
-      }).catch(() => { /* offline: o localStorage continua valendo */ });
-    } catch { /* ignore */ }
+        // Navegadores limitam keepalive a ~64KB; fotos maiores continuam
+        // protegidas pelo localStorage e pela sincronização WebSocket da sala.
+        keepalive: body.length <= 60000,
+        body
+      });
+      if (!response.ok) {
+        Logger.warn(`Falha ao sincronizar preferências: HTTP ${response.status}`);
+        return false;
+      }
+      return true;
+    } catch (e) {
+      Logger.warn('Falha ao sincronizar preferências:', e);
+      return false;
+    }
   },
 
   remove(key) {
@@ -717,34 +733,46 @@ const Utils = {
   // WebSocket (Ratchet) corta mensagens acima de 1MB, fechando a conexão - o
   // cliente reconectava para sempre em "Reconectando". Reduzir para 256px JPEG
   // mantém o avatar bonito e o pacote em dezenas de KB.
-  async shrinkImageDataUrl(dataUrl, maxSize = 256, quality = 0.85) {
+  async shrinkImageDataUrl(dataUrl, maxSize = 256, quality = 0.85, maxBytes = 180 * 1024) {
     try {
       const img = await new Promise((resolve, reject) => {
         const image = new Image();
-        // Nunca deixa a redução travar a página (data URL corrompida, codec
-        // sem suporte, etc.).
         const timer = setTimeout(() => reject(new Error('Tempo esgotado ao decodificar a imagem')), 15000);
         image.onload = () => { clearTimeout(timer); resolve(image); };
         image.onerror = () => { clearTimeout(timer); reject(new Error('Falha ao decodificar a imagem')); };
         image.src = dataUrl;
       });
 
-      const scale = Math.min(1, maxSize / Math.max(img.width, img.height));
-      const width = Math.max(1, Math.round(img.width * scale));
-      const height = Math.max(1, Math.round(img.height * scale));
-
+      const attempts = [
+        [maxSize, quality],
+        [maxSize, Math.min(quality, 0.72)],
+        [192, 0.72],
+        [160, 0.65],
+        [128, 0.6],
+        [96, 0.55],
+        [64, 0.5]
+      ];
       const canvas = document.createElement('canvas');
-      canvas.width = width;
-      canvas.height = height;
       const ctx = canvas.getContext('2d');
-      ctx.drawImage(img, 0, 0, width, height);
+      if (!ctx) throw new Error('Canvas indisponível');
+      let smallest = '';
 
-      const reduced = canvas.toDataURL('image/jpeg', quality);
-      // Se por algum motivo ficou maior, mantém o original
-      return reduced.length < dataUrl.length ? reduced : dataUrl;
+      for (const [size, compression] of attempts) {
+        const scale = Math.min(1, size / Math.max(img.width, img.height));
+        canvas.width = Math.max(1, Math.round(img.width * scale));
+        canvas.height = Math.max(1, Math.round(img.height * scale));
+        ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+        const reduced = canvas.toDataURL('image/jpeg', compression);
+        if (!smallest || reduced.length < smallest.length) smallest = reduced;
+        if (reduced.length <= maxBytes && reduced.length < dataUrl.length) return reduced;
+      }
+
+      if (dataUrl.length <= maxBytes) return dataUrl;
+      if (smallest && smallest.length <= maxBytes) return smallest;
+      throw new Error('Não foi possível reduzir a imagem ao limite de sincronização');
     } catch (e) {
       Logger.warn('Não foi possível reduzir a imagem do avatar:', e);
-      return dataUrl;
+      return null;
     }
   },
 

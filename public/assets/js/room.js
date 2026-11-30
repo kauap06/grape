@@ -57,6 +57,9 @@ const state = {
   // Connection
   ws: null,
   wsConnected: false,
+  wsGeneration: 0,
+  wsReconnectTimer: null,
+  leaving: false,
   wsReconnectAttempts: 0,
   maxReconnectAttempts: 5,
   wsCandidates: [], // URLs tentadas em ordem (porta direta x proxy /ws)
@@ -167,17 +170,24 @@ document.addEventListener('DOMContentLoaded', async () => {
     state.avatar = cfg.user?.avatar || '';
   }
 
-  // O perfil (nome/avatar) fica salvo no navegador; a sessão PHP não o conhece.
-  // Quem chega por um codigo de outro host recebe o nome atual via #name=...
+  // O fragmento transfere o perfil entre origens sem enviá-lo ao servidor HTTP.
   let invitedName = '';
   let invitedHome = '';
+  let invitedAvatar = '';
   try {
     const invitedParams = new URLSearchParams(window.location.hash.slice(1));
     invitedName = clampDisplayName((invitedParams.get('name') || '').trim());
     invitedHome = (invitedParams.get('home') || '').trim();
+    invitedAvatar = invitedParams.get('avatar') || '';
+    if (invitedAvatar) {
+      invitedParams.delete('avatar');
+      const hash = invitedParams.toString();
+      history.replaceState(null, '', location.pathname + location.search + (hash ? '#' + hash : ''));
+    }
   } catch (e) {
     invitedName = '';
     invitedHome = '';
+    invitedAvatar = '';
   }
   try {
     const home = new URL(invitedHome);
@@ -193,7 +203,17 @@ document.addEventListener('DOMContentLoaded', async () => {
   // também nesta tela, que compartilha a mesma chave de preferência.
   const uiPrefs = Storage.get('uiPreferences', {});
   state.displayName = clampDisplayName(((invitedName || profile.displayName || state.displayName || '').trim()) || 'Jogador');
-  state.avatar = serializeAvatar(profile.avatar) || state.avatar;
+  const storedAvatar = serializeAvatar(profile.avatar);
+  if (storedAvatar) {
+    state.avatar = storedAvatar;
+  } else if (invitedAvatar && invitedAvatar.length <= 200 * 1024) {
+    const restored = parseAvatar(invitedAvatar);
+    const serialized = serializeAvatar(restored);
+    if (serialized) {
+      state.avatar = serialized;
+      Storage.set('profile', { ...profile, displayName: state.displayName, avatar: restored });
+    }
+  }
   state.view.split = !!Storage.get('roomView', {}).split;
   const savedPos = Storage.get('cameraPos', null);
   if (savedPos && isFinite(savedPos.x) && isFinite(savedPos.y)) state.camPos = savedPos;
@@ -248,6 +268,8 @@ async function shrinkStoredAvatar() {
   if (!isPhoto || avatar.length <= 200 * 1024) return;
 
   const reduced = await Utils.shrinkImageDataUrl(avatar);
+  // Uma nova escolha/remoção durante a decodificação sempre vence este trabalho.
+  if (state.avatar !== avatar) return;
   if (!reduced || reduced === avatar || reduced.length >= avatar.length) return;
 
   state.avatar = reduced;
@@ -471,11 +493,6 @@ function cacheElements() {
   elements.cameraSelect = $('camera-select');
   elements.micSelect = $('mic-select');
   elements.speakerSelect = $('speaker-select');
-  elements.roomDeviceList = $('room-device-list');
-  elements.roomDevicesSummary = $('room-devices-summary');
-  elements.roomDevicesRefreshBtn = $('room-devices-refresh-btn');
-  elements.roomDevicePermissionRow = $('room-device-permission-row');
-  elements.roomDevicePermissionBtn = $('room-device-permission-btn');
   elements.videoQuality = $('video-quality');
   elements.maxBitrate = $('max-bitrate');
   elements.maxBitrateValue = $('max-bitrate-value');
@@ -635,11 +652,6 @@ function setupEventListeners() {
   elements.settingsClose?.addEventListener('click', () => Modal.close('settings-modal'));
   elements.settingsCancel?.addEventListener('click', () => Modal.close('settings-modal'));
   elements.settingsSave?.addEventListener('click', saveSettings);
-  elements.roomDevicesRefreshBtn?.addEventListener('click', () => refreshMediaDevices({ announce: true }));
-  elements.roomDevicePermissionBtn?.addEventListener('click', requestRoomDevicePermission);
-  [elements.cameraSelect, elements.micSelect, elements.speakerSelect].forEach(select => {
-    select?.addEventListener('change', renderRoomDeviceList);
-  });
   elements.settingsTabs?.forEach(tab => tab.addEventListener('click', () => switchSettingsTab(tab.dataset.tab)));
   elements.profileName?.addEventListener('input', onProfileNameInput);
   elements.profilePhotoBtn?.addEventListener('click', () => elements.profilePhotoInput?.click());
@@ -784,85 +796,18 @@ function loadSettings() {
 }
 
 // ---- Dispositivos da sala ------------------------------------------------
-function roomDeviceSelection() {
-  const saved = Storage.get('devices', {});
-  return {
-    cameraId: elements.cameraSelect?.value || saved.cameraId || '',
-    micId: elements.micSelect?.value || saved.micId || '',
-    speakerId: elements.speakerSelect?.value || saved.speakerId || ''
-  };
-}
-
-function roomDeviceSummary(devices) {
-  const counts = [devices.cameras.length, devices.microphones.length, devices.speakers.length];
-  const total = counts[0] + counts[1] + counts[2];
-  if (!total) return 'Nenhum dispositivo visível. Permita o acesso ou conecte um aparelho.';
-  const words = [];
-  if (counts[0]) words.push(counts[0] + (counts[0] === 1 ? ' câmera' : ' câmeras'));
-  if (counts[1]) words.push(counts[1] + (counts[1] === 1 ? ' microfone' : ' microfones'));
-  if (counts[2]) words.push(counts[2] + (counts[2] === 1 ? ' alto-falante' : ' alto-falantes'));
-  return words.join(', ').replace(/, ([^,]*)$/, ' e $1') + (total === 1 ? ' disponível.' : ' disponíveis.');
-}
-
-function renderRoomDeviceList() {
-  if (!elements.roomDeviceList) return;
-  const selection = roomDeviceSelection();
-  Devices.renderList(elements.roomDeviceList, state.availableDevices || {
-    cameras: [], microphones: [], speakers: []
-  }, selection);
-}
-
-async function refreshMediaDevices(options = {}) {
+async function refreshMediaDevices() {
   const saved = Storage.get('devices', {});
   const selected = {
     cameraId: elements.cameraSelect?.value || saved.cameraId || '',
     micId: elements.micSelect?.value || saved.micId || '',
     speakerId: elements.speakerSelect?.value || saved.speakerId || ''
   };
-  try {
-    const devices = await Devices.enumerate();
-    state.availableDevices = devices;
-    Devices.populateSelect(elements.cameraSelect, devices.cameras, selected.cameraId);
-    Devices.populateSelect(elements.micSelect, devices.microphones, selected.micId);
-    Devices.populateSelect(elements.speakerSelect, devices.speakers, selected.speakerId);
-    renderRoomDeviceList();
-    if (elements.roomDevicesSummary) elements.roomDevicesSummary.textContent = roomDeviceSummary(devices);
-    if (elements.roomDevicePermissionRow) {
-      elements.roomDevicePermissionRow.hidden = !Devices.needsPermission(devices);
-    }
-    if (options.announce) Toast.success('Lista de dispositivos atualizada');
-  } catch (e) {
-    Logger.error('Falha ao listar dispositivos:', e);
-    if (elements.roomDevicesSummary) elements.roomDevicesSummary.textContent = 'Não foi possível listar os dispositivos. Tente de novo.';
-  }
-}
-
-async function requestRoomDevicePermission() {
-  if (!navigator.mediaDevices?.getUserMedia) {
-    Toast.error('Este navegador não permite acessar câmera e microfone');
-    return;
-  }
-  if (elements.roomDevicePermissionBtn) {
-    elements.roomDevicePermissionBtn.disabled = true;
-    elements.roomDevicePermissionBtn.textContent = 'Liberando…';
-  }
-  let granted = false;
-  for (const constraints of [{ audio: true }, { video: true }]) {
-    try {
-      const stream = await navigator.mediaDevices.getUserMedia(constraints);
-      stream.getTracks().forEach(track => track.stop());
-      granted = true;
-    } catch (e) {
-      Logger.warn('Permissão de dispositivo não concedida:', e);
-    }
-  }
-  await refreshMediaDevices();
-  if (elements.roomDevicePermissionBtn) {
-    elements.roomDevicePermissionBtn.disabled = false;
-    elements.roomDevicePermissionBtn.textContent = 'Permitir acesso';
-  }
-  if (granted) Toast.success('Acesso liberado. Nomes dos dispositivos atualizados');
-  else Toast.warning('O acesso não foi liberado. Os nomes podem aparecer de forma genérica');
+  const devices = await Devices.enumerate();
+  state.availableDevices = devices;
+  Devices.populateSelect(elements.cameraSelect, devices.cameras, selected.cameraId);
+  Devices.populateSelect(elements.micSelect, devices.microphones, selected.micId);
+  Devices.populateSelect(elements.speakerSelect, devices.speakers, selected.speakerId);
 }
 
 async function applySpeakerToElement(audio) {
@@ -891,7 +836,41 @@ async function applySpeakerPreference(deviceId) {
   return applied;
 }
 
+async function ensureDevicePermission(kind) {
+  if (!navigator.mediaDevices?.getUserMedia) {
+    Toast.error('Este navegador não permite acessar câmera e microfone');
+    return false;
+  }
+  try {
+    const devices = await Devices.enumerate();
+    const list = kind === 'audio' ? devices.microphones : devices.cameras;
+    const activeTrack = kind === 'audio'
+      ? state.localStream?.getAudioTracks()[0]
+      : state.localStream?.getVideoTracks()[0];
+    // Uma faixa ativa já representa autorização deste tipo de dispositivo.
+    // Não abra outra captura só porque a outra mídia ainda não foi permitida.
+    if (activeTrack?.readyState === 'live' || (list.length > 0 && list.every(device => device.hasLabel))) return true;
+  } catch (e) {
+    Logger.warn('Não foi possível verificar permissões de dispositivo:', e);
+  }
+
+  // Primeiro acesso: solicitar apenas o tipo escolhido. O navegador apresenta
+  // seu diálogo normal, sem fechar nem substituir as faixas já ativas.
+  try {
+    const stream = await navigator.mediaDevices.getUserMedia(kind === 'audio' ? { audio: true } : { video: true });
+    stream.getTracks().forEach(track => track.stop());
+    return true;
+  } catch (e) {
+    Logger.warn('Permissão de dispositivo não concedida:', e);
+    Toast.error(kind === 'audio' ? 'Permita o acesso ao microfone para escolher um dispositivo' : 'Permita o acesso à câmera para escolher um dispositivo');
+    return false;
+  }
+}
+
+const deviceSwitchRevisions = { audio: 0, video: 0 };
+
 async function switchInputDevice(kind, deviceId) {
+  const revision = ++deviceSwitchRevisions[kind];
   const stream = state.localStream;
   // Sem transmissão ativa não há faixa para trocar; a preferência fica salva
   // para quando a câmera/microfone for ligado.
@@ -915,28 +894,58 @@ async function switchInputDevice(kind, deviceId) {
         frameRate: { ideal: state.settings.frameRate || 30 }
       } };
 
+  const currentTrack = () => kind === 'audio'
+    ? state.localStream?.getAudioTracks()[0]
+    : state.localStream?.getVideoTracks()[0];
+  const switchIsCurrent = () => revision === deviceSwitchRevisions[kind]
+    && state.localStream === stream && currentTrack() === oldTrack;
+  const stopReplacement = () => replacement?.getTracks().forEach(track => track.stop());
+  const restoreSenders = async () => {
+    if (!newTrack) return;
+    await Promise.all(senders.map(sender => {
+      if (sender.track !== newTrack) return null;
+      return sender.replaceTrack(currentTrack() || null)
+        .catch(err => Logger.warn('Falha ao restaurar faixa:', err));
+    }));
+  };
+
+  let replacement;
+  let newTrack;
+  let committed = false;
+  const senders = [];
   try {
-    const replacement = await navigator.mediaDevices.getUserMedia(constraints);
-    const newTrack = kind === 'audio'
+    replacement = await navigator.mediaDevices.getUserMedia(constraints);
+    newTrack = kind === 'audio'
       ? replacement.getAudioTracks()[0]
       : replacement.getVideoTracks()[0];
     if (!newTrack) throw new Error('Dispositivo sem faixa de mídia');
+    if (!switchIsCurrent()) {
+      stopReplacement();
+      return false;
+    }
     newTrack.enabled = oldTrack.enabled;
 
-    stream.removeTrack(oldTrack);
-    stream.addTrack(newTrack);
     for (const peer of state.peers.values()) {
       for (const sender of peer.pc.getSenders()) {
-        if (sender.track === oldTrack) {
-          sender.replaceTrack(newTrack).catch(err => Logger.warn('Falha ao trocar faixa:', err));
-        }
+        if (sender.track === oldTrack) senders.push(sender);
       }
     }
-    // Descarta as faixas extras que o navegador possa ter aberto.
+    await Promise.all(senders.map(sender => sender.replaceTrack(newTrack)));
+    if (!switchIsCurrent()) {
+      await restoreSenders();
+      stopReplacement();
+      return false;
+    }
+
+    // Só substitui a faixa local depois que todos os peers aceitaram a nova.
+    newTrack.enabled = oldTrack.enabled;
+    stream.removeTrack(oldTrack);
+    stream.addTrack(newTrack);
     replacement.getTracks().forEach(track => {
       if (track !== newTrack) track.stop();
     });
     oldTrack.stop();
+    committed = true;
 
     if (kind === 'audio') {
       stopAudioMonitor(state.sessionId);
@@ -946,8 +955,20 @@ async function switchInputDevice(kind, deviceId) {
     }
     return true;
   } catch (e) {
+    // A troca já foi concluída: uma falha de monitor/preview não pode parar a
+    // faixa nova nem acionar o rollback de uma operação que teve sucesso.
+    if (committed) {
+      Logger.error('Dispositivo trocado, mas a prévia não foi atualizada:', e);
+      return true;
+    }
     Logger.error('Falha ao trocar dispositivo:', e);
-    Toast.error(kind === 'audio' ? 'Não foi possível trocar o microfone' : 'Não foi possível trocar a câmera');
+    // Um peer pode ter aceitado a faixa antes de outro falhar: restaura somente
+    // esses senders, sem sobrescrever uma troca mais recente nem parar a atual.
+    await restoreSenders();
+    stopReplacement();
+    if (revision === deviceSwitchRevisions[kind]) {
+      Toast.error(kind === 'audio' ? 'Não foi possível trocar o microfone' : 'Não foi possível trocar a câmera');
+    }
     return false;
   }
 }
@@ -994,6 +1015,7 @@ async function toggleDeviceMenu(kind, anchor) {
   }
   closePersonMenu();
   closeMultiPicker();
+  if (!await ensureDevicePermission(kind)) return;
   await refreshMediaDevices();
   renderDeviceMenu(kind);
   positionDeviceMenu(anchor);
@@ -1103,6 +1125,8 @@ async function handleDeviceMenuClick(e) {
 
 async function chooseQuickDevice(kind, deviceId) {
   const meta = quickDeviceMeta(kind);
+  if (!await ensureDevicePermission(kind)) return;
+  await refreshMediaDevices();
   const previous = Storage.get('devices', {});
   if ((previous[meta.key] || '') === deviceId) {
     closeDeviceMenu();
@@ -1120,9 +1144,13 @@ async function chooseQuickDevice(kind, deviceId) {
     : !!state.localStream?.getVideoTracks().length;
   const applied = await switchInputDevice(kind, deviceId);
   if (!applied) {
-    Storage.set('devices', previous);
-    if (kind === 'audio' && elements.micSelect) elements.micSelect.value = previous.micId || '';
-    if (kind === 'video' && elements.cameraSelect) elements.cameraSelect.value = previous.cameraId || '';
+    const current = Storage.get('devices', {});
+    // Não desfaz uma escolha mais recente feita enquanto esta troca abria.
+    if ((current[meta.key] || '') === deviceId) {
+      Storage.set('devices', previous);
+      if (kind === 'audio' && elements.micSelect) elements.micSelect.value = previous.micId || '';
+      if (kind === 'video' && elements.cameraSelect) elements.cameraSelect.value = previous.cameraId || '';
+    }
     await refreshMediaDevices();
     updateDeviceButtons();
     return;
@@ -1157,6 +1185,7 @@ async function applySelectedDevices(previous = {}, next = Storage.get('devices',
 // Avatar padrão (sem foto): cor sólida única, sem paleta para escolher
 const DEFAULT_AVATAR = { type: 'gradient', color: '#52525b' };
 const profileDraft = { name: '', avatar: null }; // avatar: objeto {type:'gradient'|'custom', ...}
+let profilePhotoRevision = 0;
 
 function openSettings(tab = 'profile') {
   resetProfileDraft();
@@ -1183,6 +1212,7 @@ function switchSettingsTab(name) {
 }
 
 function resetProfileDraft() {
+  profilePhotoRevision++;
   // Convidados entram com o nome padrão do servidor ("Jogador"); usa esse nome
   // para que salvar apenas as configurações de dispositivo não exija redigitar.
   const me = state.participants.get(state.sessionId);
@@ -1217,6 +1247,7 @@ function onProfilePhotoSelected(e) {
   const file = e.target.files?.[0];
   e.target.value = '';
   if (!file) return;
+  const revision = ++profilePhotoRevision;
   if (!file.type.startsWith('image/')) {
     Toast.error('Selecione uma imagem válida');
     return;
@@ -1228,13 +1259,22 @@ function onProfilePhotoSelected(e) {
   const reader = new FileReader();
   reader.onload = async (ev) => {
     const reduced = await Utils.shrinkImageDataUrl(ev.target.result);
+    if (revision !== profilePhotoRevision) return;
+    if (!reduced) {
+      Toast.error('Não foi possível processar a imagem. Tente outro arquivo');
+      return;
+    }
     profileDraft.avatar = { type: 'custom', data: reduced };
     renderProfileDraft();
+  };
+  reader.onerror = () => {
+    if (revision === profilePhotoRevision) Toast.error('Não foi possível ler a imagem');
   };
   reader.readAsDataURL(file);
 }
 
 function removeProfilePhoto() {
+  profilePhotoRevision++;
   profileDraft.avatar = { ...DEFAULT_AVATAR };
   renderProfileDraft();
 }
@@ -1250,6 +1290,7 @@ function applyProfileChanges() {
     return false;
   }
 
+  profilePhotoRevision++;
   const avatar = serializeAvatar(profileDraft.avatar);
   if (name === state.displayName && avatar === state.avatar) return true;
 
@@ -1257,10 +1298,15 @@ function applyProfileChanges() {
   state.avatar = avatar;
 
   const saved = Storage.get('profile', {});
-  Storage.set('profile', {
+  const stored = Storage.set('profile', {
     ...saved,
     displayName: name,
     avatar: profileDraft.avatar
+  });
+  Storage.flush().then(synced => {
+    if (!stored || !synced) {
+      Toast.warning('Perfil atualizado na sala, mas a persistência local ou online falhou');
+    }
   });
 
   const me = state.participants.get(state.sessionId);
@@ -1357,6 +1403,12 @@ function buildWebSocketCandidates() {
 }
 
 function initializeWebSocket() {
+  if (state.leaving || state.kicked) return;
+  if (state.ws && (state.ws.readyState === WebSocket.OPEN || state.ws.readyState === WebSocket.CONNECTING)) return;
+  if (state.wsReconnectTimer) {
+    clearTimeout(state.wsReconnectTimer);
+    state.wsReconnectTimer = null;
+  }
   if (!state.wsCandidates.length) {
     state.wsCandidates = buildWebSocketCandidates();
     const saved = (() => { try { return sessionStorage.getItem('grape_ws_url'); } catch (e) { return null; } })();
@@ -1367,46 +1419,55 @@ function initializeWebSocket() {
   }
 
   const wsUrl = state.wsCandidates[state.wsCandidateIndex];
+  const generation = ++state.wsGeneration;
   updateConnectionStatus(state.wsReconnectAttempts ? 'disconnected' : 'connecting');
   Logger.log(`WebSocket connecting to ${wsUrl}`);
 
   try {
-    state.ws = new WebSocket(wsUrl);
-    state.ws.binaryType = 'arraybuffer';
+    const socket = new WebSocket(wsUrl);
+    state.ws = socket;
+    socket.binaryType = 'arraybuffer';
+    const isCurrent = () => state.ws === socket && state.wsGeneration === generation;
 
-    state.ws.onopen = () => {
+    socket.onopen = () => {
+      if (!isCurrent()) return;
       Logger.log('WebSocket connected');
       state.wsConnected = true;
       state.wsReconnectAttempts = 0;
       try { sessionStorage.setItem('grape_ws_url', wsUrl); } catch (e) { /* modo privado */ }
       updateConnectionStatus('connected');
-      joinRoomViaWebSocket();
+      joinRoomViaWebSocket(socket);
     };
 
-    state.ws.onmessage = (event) => {
-      handleWebSocketMessage(JSON.parse(event.data));
+    socket.onmessage = (event) => {
+      if (isCurrent()) handleWebSocketMessage(JSON.parse(event.data));
     };
 
-    state.ws.onclose = (event) => {
+    socket.onclose = (event) => {
+      if (!isCurrent()) return;
       Logger.log(`WebSocket disconnected (${wsUrl}) code=${event.code}`);
+      state.ws = null;
       state.wsConnected = false;
       updateConnectionStatus('disconnected');
-      if (state.kicked) return; // expulso: não reconecta, a página já vai redirecionar
+      if (state.kicked || state.leaving) return;
       scheduleReconnect();
     };
 
-    state.ws.onerror = (error) => {
-      Logger.error('WebSocket error:', wsUrl, error);
+    socket.onerror = (error) => {
+      if (isCurrent()) Logger.error('WebSocket error:', wsUrl, error);
     };
   } catch (e) {
     Logger.error('Failed to create WebSocket:', e);
-    scheduleReconnect();
+    if (state.wsGeneration === generation) {
+      state.ws = null;
+      state.wsConnected = false;
+      scheduleReconnect();
+    }
   }
 }
 
 function scheduleReconnect() {
-  // Alterna entre os endereços a cada falha e recomeça do primeiro no fim,
-  // em vez de desistir e ficar parado em "Reconectando...".
+  if (state.leaving || state.kicked || state.wsReconnectTimer) return;
   if (state.wsCandidates.length > 1) {
     state.wsCandidateIndex = (state.wsCandidateIndex + 1) % state.wsCandidates.length;
   }
@@ -1419,17 +1480,16 @@ function scheduleReconnect() {
     Toast.error('Sem conexão com o servidor. Verifique sua internet.', 8000);
   }
 
-  setTimeout(() => {
-    if (!state.wsConnected) {
-      initializeWebSocket();
-    }
+  state.wsReconnectTimer = setTimeout(() => {
+    state.wsReconnectTimer = null;
+    if (!state.leaving && !state.kicked && !state.wsConnected) initializeWebSocket();
   }, delay);
 }
 
-function joinRoomViaWebSocket() {
-  if (!state.ws || state.ws.readyState !== WebSocket.OPEN) return;
+function joinRoomViaWebSocket(socket = state.ws) {
+  if (!socket || socket !== state.ws || socket.readyState !== WebSocket.OPEN) return;
 
-  state.ws.send(JSON.stringify({
+  socket.send(JSON.stringify({
     type: 'join',
     payload: {
       room_code: state.inviteCode,
@@ -4703,6 +4763,13 @@ function leaveRoom() {
 }
 
 function cleanup() {
+  state.leaving = true;
+  state.wsGeneration++;
+  state.wsConnected = false;
+  if (state.wsReconnectTimer) {
+    clearTimeout(state.wsReconnectTimer);
+    state.wsReconnectTimer = null;
+  }
   destroyMultiWorkspace();
 
   stopAudioActivityLoop();
@@ -4730,9 +4797,13 @@ function cleanup() {
   }
 
   if (state.ws) {
-    state.ws.onclose = null;
-    state.ws.close();
+    const socket = state.ws;
     state.ws = null;
+    socket.onopen = null;
+    socket.onmessage = null;
+    socket.onerror = null;
+    socket.onclose = null;
+    socket.close();
   }
 
   navigator.mediaDevices?.removeEventListener('devicechange', handleDeviceChange);

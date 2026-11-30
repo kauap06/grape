@@ -127,7 +127,7 @@ if (-not $SkipComposer) {
     Write-Host "  installing production Composer dependencies"
     Push-Location $Destination
     try {
-        & $php -d opcache.enable_cli=0 $composer install --no-dev --no-interaction --no-scripts --prefer-dist --optimize-autoloader --working-dir=$Destination
+        & $php -d opcache.enable_cli=0 -d extension=zip $composer install --no-dev --no-interaction --no-scripts --prefer-dist --optimize-autoloader --working-dir=$Destination
         if ($LASTEXITCODE -ne 0) { throw "Composer production install failed with exit code $LASTEXITCODE" }
     }
     finally { Pop-Location }
@@ -175,7 +175,7 @@ $hash = (Get-FileHash -LiteralPath (Join-Path $Destination 'Grape.exe') -Algorit
 $runtimeVersion = (Get-Item -LiteralPath (Join-Path $Destination 'runtime\webview2\msedgewebview2.exe')).VersionInfo.ProductVersion
 $info = @(
     "Grape - distribuição para Windows",
-    ("Versão: 1.0.9"),
+    ("Versão: 1.0.11"),
     ("Compilado em: " + (Get-Date).ToString("yyyy-MM-dd HH:mm:ss")),
     ("Arquitetura: x64"),
     ("Janela: Grape.exe (WinForms + Microsoft Edge WebView2)"),

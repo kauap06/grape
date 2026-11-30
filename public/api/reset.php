@@ -16,6 +16,7 @@ use GamingCalls\Config\Config;
 use GamingCalls\Session\SessionManager;
 use GamingCalls\Support\Preferences;
 use GamingCalls\Database\Database;
+use GamingCalls\Models\Room;
 
 Config::load(__DIR__ . '/../../config/config.php');
 Database::setConfig(Config::get('database'));
@@ -49,12 +50,16 @@ try {
         $stmt->execute([$chave]);
     }
 
-    // Salas criadas por este usuário saem junto (o FK leva os participantes)
     if ($sessionId) {
-        $stmt = $db->prepare("DELETE FROM `rooms` WHERE `creator_session_id` = ?");
+        // Reset nunca apaga uma sala com participantes ativos. Salas vazias
+        // criadas por este usuário ainda podem ser removidas com segurança.
+        $stmt = $db->prepare("SELECT `id` FROM `rooms` WHERE `creator_session_id` = ?");
         $stmt->execute([$sessionId]);
+        foreach ($stmt->fetchAll(\PDO::FETCH_COLUMN) as $roomId) {
+            Room::deleteIfNoActiveParticipants((int)$roomId);
+        }
 
-        // E as participações em salas de terceiros
+        // Participações em salas de terceiros
         $stmt = $db->prepare(
             "UPDATE `room_participants` SET `is_active` = 0, `left_at` = NOW()
              WHERE `session_id` = ? AND `is_active` = 1"

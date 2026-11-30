@@ -65,9 +65,8 @@
 
 /* Cada blob tem duas animações com durações diferentes (movimento e forma):
    o laço demora a se repetir e o movimento parece orgânico.
-   Usa `transform` e `border-radius` (compatível com qualquer navegador) e
-   NÃO é desligado por prefers-reduced-motion; para parar, use a opção de
-   desativar animações (body.no-animations). */
+   Usa `transform` e `border-radius` (compatível com qualquer navegador).
+   Preferências de movimento do sistema são respeitadas globalmente. */
 @keyframes blob-move {
   from { transform: translate3d(0, 0, 0) rotate(var(--rot-from)) scale(1); }
   to   { transform: translate3d(var(--dx), var(--dy), 0) rotate(var(--rot-to)) scale(var(--ds)); }

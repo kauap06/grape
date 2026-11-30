@@ -85,14 +85,14 @@ $prefsJson = json_encode(
                 <div class="call-info">
                     <div class="call-title-row">
                         <h1 class="call-name" id="room-name"><?= htmlspecialchars($room->name) ?></h1>
-                    </div>
-                    <div class="call-sub" id="connection-status">
-                        <span class="status-dot connecting" id="status-dot"></span>
-                        <span id="call-status-text">Conectando...</span>
                         <button type="button" class="room-code" id="room-code" title="Copiar código da sala" aria-label="Copiar código da sala">
                             <span id="room-code-text"><?= htmlspecialchars($room->inviteCode) ?></span>
                             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="9" width="12" height="12" rx="2"/><path d="M5 15V5a2 2 0 0 1 2-2h10"/></svg>
                         </button>
+                    </div>
+                    <div class="call-sub" id="connection-status">
+                        <span class="status-dot connecting" id="status-dot"></span>
+                        <span id="call-status-text">Conectando...</span>
                     </div>
                 </div>
                 <button class="icon-btn side-close" id="side-close" aria-label="Fechar painel">
@@ -234,7 +234,7 @@ $prefsJson = json_encode(
             <div class="dock-spacer"></div>
 
             <div class="dock-main">
-                <div class="dock-pair">
+                <div class="dock-pair dock-mic-pair">
                 <button class="dock-btn" id="toggle-mic-btn" aria-label="Mutar microfone" title="Mutar microfone (M)" aria-pressed="false">
                     <svg class="ic-on" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 1a3 3 0 0 0-3 3v8a3 3 0 0 0 6 0V4a3 3 0 0 0-3-3z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2"/><line x1="12" y1="19" x2="12" y2="23"/><line x1="8" y1="23" x2="16" y2="23"/></svg>
                     <svg class="ic-off" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="1" y1="1" x2="23" y2="23"/><path d="M9 9v3a3 3 0 0 0 5.12 2.12M15 9.34V4a3 3 0 0 0-5.94-.6"/><path d="M17 16.95A7 7 0 0 1 5 12v-2m14 0v2a7 7 0 0 1-.11 1.23"/><line x1="12" y1="19" x2="12" y2="23"/><line x1="8" y1="23" x2="16" y2="23"/></svg>
@@ -243,11 +243,7 @@ $prefsJson = json_encode(
                     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9l6 6 6-6"/></svg>
                 </button>
                 </div>
-                <button class="dock-btn" id="toggle-deafen-btn" aria-label="Ensurdecer" title="Ensurdecer (D)" aria-pressed="false">
-                    <svg class="ic-on" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 14v-2a9 9 0 0 1 18 0v2"/><path d="M21 15a2 2 0 0 1-2 2h-1a1 1 0 0 1-1-1v-3a1 1 0 0 1 1-1h3v3zM3 15a2 2 0 0 0 2 2h1a1 1 0 0 0 1-1v-3a1 1 0 0 0-1-1H3v3z"/></svg>
-                    <svg class="ic-off" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 14v-2a9 9 0 0 1 14.5-7.1M21 12v2"/><path d="M21 15a2 2 0 0 1-2 2h-1a1 1 0 0 1-1-1v-3a1 1 0 0 1 1-1h3v3zM3 15a2 2 0 0 0 2 2h1a1 1 0 0 0 1-1v-3a1 1 0 0 0-1-1H3v3z"/><line x1="1" y1="1" x2="23" y2="23"/></svg>
-                </button>
-                <div class="dock-pair">
+                <div class="dock-pair dock-camera-pair">
                 <button class="dock-btn" id="toggle-camera-btn" aria-label="Ligar câmera" title="Ligar câmera (V)" aria-pressed="true">
                     <svg class="ic-on" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M23 7l-7 5 7 5V7z"/><rect x="1" y="5" width="15" height="14" rx="2"/></svg>
                     <svg class="ic-off" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M16 16v1a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2h2m5.66 0H14a2 2 0 0 1 2 2v3.34l1 1L23 7v10"/><line x1="1" y1="1" x2="23" y2="23"/></svg>
@@ -264,6 +260,10 @@ $prefsJson = json_encode(
                         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9l6 6 6-6"/></svg>
                     </button>
                 </div>
+                <button class="dock-btn" id="toggle-deafen-btn" aria-label="Ensurdecer" title="Ensurdecer (D)" aria-pressed="false">
+                    <svg class="ic-on" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 14v-2a9 9 0 0 1 18 0v2"/><path d="M21 15a2 2 0 0 1-2 2h-1a1 1 0 0 1-1-1v-3a1 1 0 0 1 1-1h3v3zM3 15a2 2 0 0 0 2 2h1a1 1 0 0 0 1-1v-3a1 1 0 0 0-1-1H3v3z"/></svg>
+                    <svg class="ic-off" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 14v-2a9 9 0 0 1 14.5-7.1M21 12v2"/><path d="M21 15a2 2 0 0 1-2 2h-1a1 1 0 0 1-1-1v-3a1 1 0 0 1 1-1h3v3zM3 15a2 2 0 0 0 2 2h1a1 1 0 0 0 1-1v-3a1 1 0 0 0-1-1H3v3z"/><line x1="1" y1="1" x2="23" y2="23"/></svg>
+                </button>
                 <button class="dock-btn dock-leave" id="leave-call-btn" aria-label="Sair da sala" title="Sair da sala">
                     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M10.68 13.31a16 16 0 0 0 3.41 2.6l1.27-1.27a2 2 0 0 1 2.11-.45 12.84 12.84 0 0 0 2.81.7 2 2 0 0 1 1.72 2v3a2 2 0 0 1-2.18 2 19.79 19.79 0 0 1-8.63-3.07 19.42 19.42 0 0 1-3.33-2.67m-2.67-3.34a19.79 19.79 0 0 1-3.07-8.63A2 2 0 0 1 4.11 2h3a2 2 0 0 1 2 1.72 12.84 12.84 0 0 0 .7 2.81 2 2 0 0 1-.45 2.11L8.09 9.91"/><line x1="23" y1="1" x2="1" y2="23"/></svg>
                 </button>
@@ -361,30 +361,19 @@ $prefsJson = json_encode(
 
                     <!-- Áudio e vídeo -->
                     <section class="settings-panel" id="settings-panel-devices" role="tabpanel" aria-labelledby="settings-tab-devices" data-panel="devices" hidden>
-                        <div class="settings-group">
-                            <div class="device-list-head">
-                                <span class="form-label">Dispositivos disponíveis</span>
-                                <button type="button" class="btn btn-ghost btn-sm" id="room-devices-refresh-btn">Atualizar</button>
+                        <div class="settings-group device-selectors">
+                            <div>
+                                <label for="camera-select" class="form-label">Câmera</label>
+                                <select id="camera-select" class="form-select"></select>
                             </div>
-                            <p class="settings-hint" id="room-devices-summary" aria-live="polite">Procurando dispositivos…</p>
-                            <div class="device-permission" id="room-device-permission-row" hidden>
-                                <p>Permita o acesso à câmera e ao microfone para ver os nomes completos dos aparelhos.</p>
-                                <button type="button" class="btn btn-secondary btn-sm" id="room-device-permission-btn">Permitir acesso</button>
+                            <div>
+                                <label for="mic-select" class="form-label">Microfone</label>
+                                <select id="mic-select" class="form-select"></select>
                             </div>
-                            <div class="device-list-panel" id="room-device-list" aria-live="polite"></div>
-                            <p class="settings-hint">A lista é atualizada automaticamente quando você conecta ou desconecta um dispositivo.</p>
-                        </div>
-                        <div class="settings-group">
-                            <label for="camera-select" class="form-label">Câmera</label>
-                            <select id="camera-select" class="form-select"></select>
-                        </div>
-                        <div class="settings-group">
-                            <label for="mic-select" class="form-label">Microfone</label>
-                            <select id="mic-select" class="form-select"></select>
-                        </div>
-                        <div class="settings-group">
-                            <label for="speaker-select" class="form-label">Alto-falante</label>
-                            <select id="speaker-select" class="form-select"></select>
+                            <div>
+                                <label for="speaker-select" class="form-label">Alto-falante</label>
+                                <select id="speaker-select" class="form-select"></select>
+                            </div>
                         </div>
                         <div class="settings-group">
                             <span class="form-label">Áudio</span>

@@ -192,28 +192,20 @@ $prefsJson = json_encode(
                 </div>
                 <div class="modal-body">
                     <div class="settings-section" id="devices-section">
-                        <div class="settings-section-head">
-                            <h3>Dispositivos</h3>
-                            <button type="button" class="btn btn-ghost btn-sm" id="devices-refresh-btn">Atualizar lista</button>
-                        </div>
-                        <p class="settings-hint" id="devices-summary" aria-live="polite">Procurando dispositivos…</p>
-                        <div class="device-permission" id="device-permission-row" hidden>
-                            <p>Permita o acesso à câmera e ao microfone para ver os nomes completos dos aparelhos.</p>
-                            <button type="button" class="btn btn-secondary btn-sm" id="device-permission-btn">Permitir acesso</button>
-                        </div>
-                        <div class="device-list-panel" id="device-list" aria-live="polite"></div>
-                        <p class="settings-hint">A lista é atualizada automaticamente quando você conecta ou desconecta um dispositivo.</p>
-                        <div class="form-group">
-                            <label for="camera-select" class="form-label">Câmera</label>
-                            <select id="camera-select" class="form-select"></select>
-                        </div>
-                        <div class="form-group">
-                            <label for="mic-select" class="form-label">Microfone</label>
-                            <select id="mic-select" class="form-select"></select>
-                        </div>
-                        <div class="form-group">
-                            <label for="speaker-select" class="form-label">Alto-falante</label>
-                            <select id="speaker-select" class="form-select"></select>
+                        <h3>Dispositivos</h3>
+                        <div class="device-selectors">
+                            <div class="form-group">
+                                <label for="camera-select" class="form-label">Câmera</label>
+                                <select id="camera-select" class="form-select"></select>
+                            </div>
+                            <div class="form-group">
+                                <label for="mic-select" class="form-label">Microfone</label>
+                                <select id="mic-select" class="form-select"></select>
+                            </div>
+                            <div class="form-group">
+                                <label for="speaker-select" class="form-label">Alto-falante</label>
+                                <select id="speaker-select" class="form-select"></select>
+                            </div>
                         </div>
                         <button type="button" class="btn btn-secondary" id="test-media-btn">Testar dispositivos</button>
                     </div>
