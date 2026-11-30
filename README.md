@@ -1,6 +1,6 @@
 # Grape
 
-O [Grape](https://grapeapp06.github.io/grape/) é um aplicativo para chamadas de voz e vídeo em grupos pequenos. Também permite compartilhar a tela, conversar por mensagens e administrar participantes em salas privadas.
+O Grape é um aplicativo para chamadas de voz e vídeo em grupos pequenos. Também permite compartilhar a tela, conversar por mensagens e administrar participantes em salas privadas.
 
 O computador de quem cria a sala hospeda os serviços do aplicativo. As outras pessoas entram pelo navegador ou pelo próprio Grape, usando um código de convite. A conexão pode ser feita pela Radmin VPN, pela rede local ou pela Internet quando a rede do host permite acesso externo.
 
