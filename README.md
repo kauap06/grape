@@ -1,109 +1,126 @@
 # Grape
 
-O [Grape](https://grapeapp06.github.io/grape/) é um aplicativo para conversar por voz e vídeo, compartilhar a tela e trocar mensagens com um grupo pequeno. Ele funciona em salas privadas: uma pessoa hospeda a sala no próprio computador e as outras entram pelo navegador, usando a mesma rede Radmin VPN ou a mesma rede local.
+O [Grape](https://grapeapp06.github.io/grape/) é um aplicativo para chamadas de voz e vídeo em grupos pequenos. Também permite compartilhar a tela, conversar por mensagens e administrar participantes em salas privadas.
 
-O aplicativo é distribuído em um arquivo único, `Grape.exe`. Ele já inclui o servidor e o banco de dados que usa. Não é preciso instalar um servidor à parte nem criar uma conta.
+O computador de quem cria a sala hospeda os serviços do aplicativo. As outras pessoas entram pelo navegador ou pelo próprio Grape, usando um código de convite. A conexão pode ser feita pela Radmin VPN, pela rede local ou pela Internet quando a rede do host permite acesso externo.
 
-## O que o Grape oferece
+**[Baixar Grape para Windows](https://github.com/kauap06/grape/releases/latest)** | **[Acessar o site oficial](https://grapeapp06.github.io/grape/)**
 
-### Voz e vídeo
+## Principais recursos
 
-Cada participante pode ligar e desligar o próprio microfone e a própria câmera. Durante a chamada, o Grape destaca quem está falando e permite escolher os dispositivos de áudio e vídeo nas configurações.
+### Chamadas de voz e vídeo
 
-### Compartilhamento de tela
+Os participantes podem ativar ou silenciar o próprio microfone e ligar ou desligar a câmera. O aplicativo permite escolher microfones, câmeras e alto falantes nas configurações. Durante a chamada, é possível trocar a câmera ou o microfone sem sair da sala nem interromper a chamada.
 
-Qualquer participante pode compartilhar a tela inteira, uma janela de aplicativo ou uma aba do navegador. O navegador pede para escolher a fonte, e a transmissão aparece para todos na sala. Quem compartilha pode encerrar pelo botão do Grape ou pelo aviso do próprio navegador.
+### Transmissão de tela
 
-### Várias telas
+Compartilhe a tela inteira, uma janela de aplicativo ou uma aba do navegador. O seletor do navegador permite escolher a fonte da transmissão, que fica disponível para as pessoas na sala.
 
-Até quatro compartilhamentos de tela podem aparecer ao mesmo tempo. A visão de várias telas organiza as transmissões em uma galeria 16:9, com posições diferentes para uma, duas, três ou quatro telas. Um duplo clique abre uma transmissão em foco; a tecla Esc ou um clique fora volta à galeria. Clicar na identificação de um participante abre a aba individual da tela dele. Fechar um bloco só o remove da galeria: o compartilhamento continua.
+### Visualização de várias transmissões
 
-### Câmera flutuante
+Até quatro transmissões podem ser exibidas ao mesmo tempo em uma galeria com proporção 16:9. A organização se adapta à quantidade de telas abertas. Um duplo clique coloca uma transmissão em foco; Esc ou um clique fora retorna à galeria. Fechar um bloco apenas o retira da visualização, sem encerrar a transmissão de quem compartilha.
 
-Quando você está assistindo à tela de outra pessoa, sua câmera, se estiver ligada, pode aparecer em uma janela flutuante sobre a transmissão. Arraste a janela para posicioná-la, redimensione pelos cantos mantendo a proporção 16:9 e feche quando quiser. O Grape lembra o tamanho escolhido.
+### Chat em tempo real
 
-### Moderação da sala
+Envie mensagens para todos os participantes. As mensagens mostram o nome de quem enviou e o horário. Quando uma mensagem chega com o chat fechado, a interface indica que há conteúdo novo.
 
-Quem criou a sala pode silenciar ou reativar o microfone de um participante, desligar a câmera à força e remover a pessoa da sala. Também há uma ação para silenciar todos. As ações de moderação ficam disponíveis para o host no menu de cada participante; silenciar todos também aparece na lista de pessoas.
+### Participantes e moderação
 
-### Chat
-
-O chat envia mensagens em tempo real para todos os participantes, com o nome de quem escreveu e o horário. Quando chega uma mensagem com a aba do chat fechada, a aba mostra um indicador `!`.
+A lista de participantes mostra quem está na sala e quem está falando. O host pode silenciar participantes, desligar a câmera de outra pessoa e removê-la da sala. Também existe a opção de silenciar todos.
 
 ### Perfil e preferências
 
-Você pode escolher o nome exibido e uma foto de perfil de até 5 MB; a imagem é reduzida antes de ser guardada. Na página inicial também é possível trocar os sons de entrada, saída, silenciamento, reativação e início de compartilhamento de tela. Cada som pode ser ouvido, substituído por um arquivo de até 5 MB ou removido para voltar ao padrão. Os sons personalizados ficam no navegador.
+Defina o nome exibido e uma foto de perfil. É possível personalizar os sons de entrada, saída, silenciamento, reativação e início de transmissão. As configurações de áudio, dispositivos e aparência ficam salvas no navegador.
 
-O modo compacto deixa a interface com superfícies planas e sem transparências. As preferências de nome, áudio, dispositivos e interface são lembradas neste navegador.
+O modo compacto reduz transparências e deixa a interface mais simples. O Grape também respeita a configuração de redução de movimento do Windows.
 
-## Como iniciar
+## Como instalar e iniciar
 
-1. Salve `Grape.exe` em uma pasta normal do computador. Não há instalador.
-2. Dê duplo clique no arquivo. Na primeira execução, ele extrai os arquivos para `%LOCALAPPDATA%\Grape\app`, prepara o banco de dados e inicia o servidor. A tela mostra o progresso da extração e de cada etapa; isso pode levar alguns minutos e precisa de cerca de 1,2 GB de espaço livre.
-3. Se aparecer a pergunta "Confiar no certificado local do Grape?", clique em "Instalar certificado". O Grape instala a autoridade local automaticamente na sua conta do Windows, sem administrador, sem comandos e sem alterar a confiança do sistema inteiro. Se pular essa etapa, o botão "Instalar certificado" fica na barra de título.
-4. Aguarde a mensagem de que os serviços estão prontos. O Grape abre sozinho; não é preciso abrir terminal, PHP, MariaDB ou Caddy. Se alguma etapa falhar, a janela informa a etapa, o componente e o log, e permite tentar novamente sem repetir tudo.
-5. Para convidar, clique no código ao lado do nome da sala. O botão copia apenas o código. Envie o código e o arquivo `install-ca.bat` para os outros participantes; a próxima seção explica onde encontrá-lo.
+O próprio `Grape.exe` funciona como instalador automático e inicializador. Não é necessário baixar um instalador separado.
 
-O endereço local usado pela janela é `https://localhost:8443`. Você não precisa digitá-lo no computador que hospeda, mas ele também pode ser aberto em um navegador. O código de 12 caracteres já identifica o endereço do host; por isso, o mesmo código funciona no Grape ou no navegador de outra pessoa, sem um servidor central de salas.
+1. Abra a página de [versões do Grape](https://github.com/kauap06/grape/releases/latest) e baixe `Grape.exe`.
+2. Salve o arquivo em uma pasta do computador e dê dois cliques para iniciar.
+3. Na primeira execução, o instalador integrado extrai os arquivos para `%LOCALAPPDATA%\Grape\app`, prepara os componentes incluídos e inicia os serviços. Essa etapa pode levar alguns minutos e requer cerca de 1,2 GB de espaço livre.
+4. Quando o Grape perguntar se você confia no certificado local, escolha **Instalar certificado**. A instalação é feita na conta atual do Windows e não exige abrir um terminal nem instalar PHP, MariaDB, Caddy ou WebView2 separadamente.
+5. Aguarde a confirmação de que os serviços estão prontos. A janela do Grape será aberta automaticamente.
+6. Crie uma sala e envie o código de convite aos participantes.
 
-O código antigo de 8 caracteres continua válido apenas para salas criadas neste computador. Salas novas usam o código de 12 caracteres para que qualquer participante consiga encontrar o host.
+Se o Firewall do Windows solicitar acesso à rede, permita o acesso em redes privadas para que outras pessoas consigam alcançar o host. Fechar a janela do Grape encerra os serviços e a sala.
 
-Enquanto a janela estiver aberta, o Grape mantém a sala funcionando. Fechar a janela encerra a sala. Se o Windows Firewall perguntar, permita o acesso em redes privadas; o aviso pode citar Caddy, que é o servidor HTTPS do Grape.
+## Como convidar outras pessoas
 
-Para encontrar o IP, abra o Radmin VPN no computador que hospeda e veja o endereço IPv4 da máquina.
+O Grape usa um código de 12 caracteres para identificar a sala e o endereço do computador que a hospeda. O botão ao lado do nome da sala copia somente esse código.
 
-## Entrando em uma sala
+Os convidados não precisam instalar o Grape. Eles podem entrar pelo Chrome, Edge ou Brave. Quem já tiver o aplicativo também pode informar o código no campo **Entrar**.
 
-Os convidados não precisam instalar o Grape; o navegador basta. Se já tiverem o Grape, podem digitar o código no campo **Entrar**. Todos precisam conseguir chegar ao endereço do host: pela mesma rede Radmin VPN, pela mesma rede local ou por um endereço público encaminhado no roteador. Antes de abrir a sala, cada convidado precisa confiar no certificado do host. Esse procedimento é feito uma vez para cada certificado.
+Antes de abrir a sala pela primeira vez, cada convidado precisa confiar no certificado do host. O Grape gera um arquivo chamado `install-ca.bat` para essa finalidade.
 
-O Grape gera automaticamente um arquivo `install-ca.bat` para os convidados. No computador que hospeda, ele fica em `%LOCALAPPDATA%\Grape\app\deploy\ca\dist\install-ca.bat`. Para abrir a pasta, cole `%LOCALAPPDATA%\Grape\app\deploy\ca\dist` na barra de endereço do Explorador de Arquivos.
+No computador que hospeda a sala:
 
-Envie esse arquivo junto com o código da sala. Ele contém apenas o certificado público do host, não uma senha.
+1. Abra o Explorador de Arquivos.
+2. Cole este caminho na barra de endereço: `%LOCALAPPDATA%\Grape\app\deploy\ca\dist`.
+3. Envie o arquivo `install-ca.bat` aos convidados junto com o código da sala.
 
-No computador do convidado, dê duplo clique em `install-ca.bat` e confirme a instalação. O Windows pode mostrar o aviso do SmartScreen; nesse caso, use "Mais informações" e "Executar assim mesmo". Não é necessário ser administrador.
+No computador de cada convidado:
 
-Depois, feche todas as janelas do navegador e abra de novo. Isso é necessário porque Chrome, Edge e Brave mantêm o erro de certificado em cache enquanto o navegador está aberto.
+1. Dê dois cliques em `install-ca.bat` e confirme a instalação do certificado.
+2. Se o SmartScreen aparecer, selecione **Mais informações** e depois **Executar assim mesmo**.
+3. Feche todas as janelas do navegador e abra-o novamente.
+4. Digite o código de 12 caracteres no campo **Entrar** do Grape ou abra a sala pelo navegador.
 
-Digite o código de 12 caracteres no campo **Entrar** do Grape ou abra a sala pelo navegador. O código é o mesmo que aparece ao lado do nome da sala; não é preciso montar nem colar uma URL.
+O arquivo contém somente o certificado público do host. Ele não contém senha. Se o host gerar outro certificado, será necessário enviar e instalar o novo arquivo. No Firefox, a importação do certificado é manual. Consulte [docs/CERTIFICADOS.md](docs/CERTIFICADOS.md).
 
-Se o host trocar o certificado, os convidados precisam executar o novo instalador. No Firefox, o certificado é importado manualmente; veja [docs/CERTIFICADOS.md](docs/CERTIFICADOS.md).
+## Como a conexão funciona
 
-A conexão dos convidados precisa ser HTTPS. Um endereço HTTP na rede não libera câmera, microfone ou compartilhamento de tela.
+O Grape não depende de um serviço central para criar ou manter as salas. O computador do host executa localmente os serviços necessários, e os participantes se conectam a ele. A janela do aplicativo usa um navegador integrado, então o host não precisa abrir outro navegador.
+
+Para conectar convidados, todos precisam conseguir alcançar o computador host. As opções mais simples são:
+
+- **Radmin VPN:** o host e os convidados precisam estar conectados à mesma rede virtual.
+- **Rede local:** todos precisam estar na mesma rede.
+- **Internet:** exige um endereço público alcançável, encaminhamento da porta 8443 no roteador e liberação da porta no firewall. Conexões sob CGNAT ou com bloqueios de rede podem não funcionar.
+
+A conexão precisa usar HTTPS para liberar câmera, microfone e transmissão de tela no navegador.
 
 ## Requisitos
 
-- Windows 10 ou 11, 64 bits.
-- Radmin VPN instalado e conectado no host e nos convidados, ou todos na mesma rede local. Para acesso pela internet, é necessário um endereço público e encaminhamento de porta no roteador.
-- Chrome, Edge ou Brave atualizado nos convidados. O Firefox funciona, mas exige a importação manual do certificado.
-- Cerca de 1,2 GB de espaço livre no computador que hospeda, para a primeira execução.
+**Computador host**
 
-O host não precisa de um navegador à parte: a janela do Grape já tem um navegador integrado.
+- Windows 10 ou Windows 11, 64 bits.
+- Cerca de 1,2 GB de espaço livre para a primeira execução.
+- Radmin VPN conectado ou acesso por uma rede local. Para acesso pela Internet, é necessário configurar a rede e o roteador.
 
-## Problemas comuns
+**Convidados**
 
-| Situação | O que fazer |
-|---|---|
-| O Grape não abre | Se o Windows bloquear o arquivo, clique com o botão direito nele, escolha "Propriedades", marque "Desbloquear" e tente de novo. Se o SmartScreen avisar que o aplicativo não é reconhecido, clique em "Mais informações" e "Executar assim mesmo". Confirme que há espaço livre e que o arquivo não está dentro de um ZIP. Se o antivírus bloquear, permita o Grape. |
-| Aparece um erro de porta ocupada | O Grape mostra o PID e o nome do programa que está usando a porta. Feche esse programa (por exemplo, outro Grape, Apache/XAMPP, MySQL ou Caddy) e use Tentar novamente. O Grape não encerra processos de outros programas. |
-| A inicialização para em uma etapa | A mensagem indica a etapa (por exemplo, banco de dados, certificado ou serviços) e o arquivo de log. Corrija o motivo indicado e clique em Tentar novamente; o Grape repete só a etapa necessária. Se o problema continuar, feche o Grape, execute `bin\stop-host.bat` na pasta `%LOCALAPPDATA%\Grape\app` e abra de novo. |
-| Os convidados não conseguem abrir a sala | Confirme que o Grape está aberto no host e que o código tem 12 caracteres. Verifique se o endereço do host aparece no código (rede Radmin/LAN) e se todos estão na mesma rede. Permita o acesso em redes privadas quando o Windows perguntar (o aviso pode citar Caddy). |
-| O navegador avisa que a conexão não é segura | Execute o `install-ca.bat` enviado pelo host, feche todas as janelas do navegador e abra de novo. Use um endereço `https://`. No Firefox, importe o certificado manualmente. |
-| A câmera ou o microfone não funcionam | Permita o acesso quando o navegador pedir. Verifique as permissões de câmera e microfone no Windows, feche OBS, Zoom, Teams ou outro programa que esteja usando o dispositivo e escolha o dispositivo correto nas configurações do Grape. |
-| O compartilhamento de tela não começa | Use o botão de compartilhar tela e escolha uma tela, janela ou aba. Se o seletor não abrir, atualize o navegador e feche outros aplicativos que estejam capturando a tela. |
-| O chat funciona, mas a voz ou o vídeo não | A conexão direta entre os navegadores pode estar bloqueada. Confirme se todos estão na mesma VPN e se o firewall permite o Grape. Em redes muito restritivas, pode ser necessário um servidor TURN; os detalhes estão na [referência técnica](docs/REFERENCIA-TECNICA.md). |
-| O `install-ca.bat` não executa | Se o SmartScreen bloquear, clique em "Mais informações" e "Executar assim mesmo". Se o arquivo estiver bloqueado, clique com o botão direito nele, escolha "Propriedades" e marque "Desbloquear". Não é preciso executar como administrador. |
+- Chrome, Edge ou Brave atualizados. O Firefox também funciona, mas exige importar o certificado manualmente.
+- Acesso de rede ao computador que hospeda a sala.
+- Certificado do host instalado antes de entrar pela primeira vez.
 
 ## Limitações
 
-A sala aceita até 10 pessoas. Ao criar, o campo começa em 8 e pode ser ajustado até o limite.
+- Cada sala aceita até 10 pessoas.
+- O áudio, o vídeo e as transmissões usam conexões diretas entre os navegadores. O consumo de rede e processamento aumenta conforme mais participantes e telas entram na chamada.
+- O Grape não inclui um servidor TURN ou serviço de retransmissão de mídia. Algumas redes restritivas, firewalls e conexões sob CGNAT podem impedir a conexão direta.
+- As chamadas não são gravadas.
+- O chat não mantém histórico. As mensagens ficam disponíveis enquanto a sala está aberta.
+- A sala funciona enquanto o Grape permanece aberto no computador host.
+- Não há login ou conta. O perfil e as preferências ficam armazenados localmente no navegador.
 
-A chamada usa uma conexão direta entre os navegadores, sem servidor central de mídia. Cada participante envia áudio, vídeo e tela para os demais. Por isso, quanto mais pessoas e mais telas ao mesmo tempo, maior o consumo de rede e de processamento; a qualidade depende da conexão de cada um.
+## Problemas comuns
 
-Não há gravação de chamadas nem histórico de mensagens do chat. As mensagens existem enquanto a sala está aberta.
+| Problema | O que verificar |
+|---|---|
+| O Grape não inicia | Confirme se há espaço livre, se o arquivo foi extraído de um ZIP e se o Windows ou o antivírus não bloqueou o executável. Se o SmartScreen aparecer, confira a origem do arquivo e use **Mais informações** para continuar. |
+| O código não abre a sala | Confirme se o host está com o Grape aberto, se o código tem 12 caracteres e se os convidados conseguem acessar o host pela mesma rede Radmin ou local. |
+| O navegador informa que a conexão não é segura | Execute o `install-ca.bat` enviado pelo host, feche todas as janelas do navegador e abra novamente. No Firefox, importe o certificado manualmente. |
+| A câmera ou o microfone não funcionam | Verifique as permissões do navegador e do Windows. Feche outros aplicativos que possam estar usando o dispositivo e selecione o dispositivo correto nas configurações do Grape. |
+| A transmissão não começa | Escolha uma tela, janela ou aba no seletor do navegador. Verifique se o navegador está atualizado e se outro aplicativo não está bloqueando a captura. |
 
-A sala só funciona enquanto o Grape estiver aberto no host. O Grape não tem servidor de retransmissão (relay) nem TURN: os participantes precisam conseguir uma conexão direta até o host. Radmin VPN e a rede local são os caminhos mais simples. Para acesso pela internet, defina `GRAPE_HOST_IP` com o IP público antes de abrir o Grape, encaminhe a porta 8443 no roteador e permita a porta no firewall; o Caddy inclui esse IP no certificado. Se o endereço não for alcançável (CGNAT, firewall restritivo ou porta não encaminhada), a conexão não funciona. O aplicativo não foi projetado para ser um serviço público de salas.
+## Desenvolvimento
 
-Não há login nem conta: o perfil e as preferências ficam no navegador. Limpar os dados do navegador pode apagar essas informações.
+O aplicativo de sala é escrito em PHP e utiliza serviços locais incluídos no pacote. A janela para Windows é feita em C# com WebView2 e inicia os serviços automaticamente. O código fonte e as instruções de compilação estão disponíveis no repositório.
+
+Consulte [README-BUILD.md](README-BUILD.md) para compilar e empacotar o aplicativo.
 
 ## Licença
 
