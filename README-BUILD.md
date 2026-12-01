@@ -196,8 +196,9 @@ O estado fica em `updates\update-state.json`; o log detalhado em
 1. Defina `VERSION` (por exemplo, `1.0.12`), compile, gere o pacote e o instalador. O
    instalador já cria `dist\release-<versão>\latest.json` e `latest.json.sig`.
 2. Crie uma release estável no GitHub com a tag correspondente e anexe o instalador, o
-   manifesto e a assinatura. Tags com patch zero podem ser curtas: `VERSION=1.1.0` usa
-   `v1.1`; versões com patch usam `v1.0.12`.
+   manifesto e a assinatura **da mesma versão**. Não reutilize o `latest.json` de outra
+   release: a tag interna precisa coincidir com a tag da release. Tags com patch zero podem
+   ser curtas: `VERSION=1.1.0` usa `v1.1`; versões com patch usam `v1.0.12`.
 3. O workflow `.github\workflows\publish-update.yml` também roda em `release: published`
    (ou `workflow_dispatch` com `tag`), baixa o instalador anexado, gera `latest.json` e
    `latest.json.sig` e os anexa à release. Isso permite publicar apenas o instalador e

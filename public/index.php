@@ -40,7 +40,7 @@ $prefsJson = json_encode(
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <meta name="description" content="Grape — conversas com voz, vídeo e transmissão de tela">
-    <meta name="theme-color" content="#0e0a1c">
+    <meta name="theme-color" content="#0a090e">
     <link rel="icon" type="image/png" sizes="32x32" href="<?= Url::asset('assets/img/logo-grape-32.png') ?>">
     <link rel="preload" href="<?= $baseUrl ?>/assets/fonts/plus-jakarta-sans-latin.woff2" as="font" type="font/woff2" crossorigin>
     <title>Grape</title>
@@ -49,12 +49,6 @@ $prefsJson = json_encode(
     <link rel="stylesheet" href="<?= Url::asset('assets/css/home.css') ?>">
 </head>
 <body class="theme-grape page-home">
-    <div class="deco" aria-hidden="true">
-        <span class="blob blob-tl"></span>
-        <span class="blob blob-tr"></span>
-        <span class="blob blob-br"></span>
-        <img class="deco-grapes" src="<?= Url::asset('assets/img/logo-grape.png') ?>" alt="" decoding="async" fetchpriority="low">
-    </div>
     <div class="app-container">
         <header class="header">
             <div class="header-content">
@@ -93,7 +87,7 @@ $prefsJson = json_encode(
                                     <span id="avatar-initials"><?= $displayName ? strtoupper($displayName[0]) : '?' ?></span>
                                 </div>
                                 <div class="form-group">
-                                    <label for="display-name" class="sr-only">Nome</label>
+                                    <label for="display-name" class="field-label">Nome</label>
                                     <input
                                         type="text"
                                         id="display-name"
@@ -114,25 +108,26 @@ $prefsJson = json_encode(
                             </div>
 
                             <div class="profile-preferences" role="group" aria-label="Preferências">
-                                <div class="preferences-grid preferences-grid-single">
-                                    <label class="preference-item">
-                                        <input type="checkbox" id="auto-mute" checked>
+                                <label class="preference-item">
+                                    <input type="checkbox" id="auto-mute" checked>
+                                    <span class="preference-copy">
                                         <span>Mudo ao entrar</span>
-                                    </label>
-                                </div>
+                                        <small>Microfone desligado</small>
+                                    </span>
+                                </label>
                                 <label class="preference-switch" for="compact-mode">
                                     <input type="checkbox" id="compact-mode" role="switch">
                                     <span class="switch-track" aria-hidden="true"><span class="switch-thumb"></span></span>
                                     <span class="switch-label">
                                         Modo compacto
-                                        <small>Visual minimalista, sem animações</small>
+                                        <small>Sem animações</small>
                                     </span>
                                 </label>
                             </div>
                         </div>
 
                         <div class="profile-footer">
-                            <button type="button" class="btn btn-primary btn-full btn-lg btn-arrow" id="save-profile-btn">Salvar perfil</button>
+                            <button type="button" class="btn btn-primary btn-full btn-arrow" id="save-profile-btn">Salvar perfil</button>
                         </div>
                     </section>
 
@@ -140,17 +135,21 @@ $prefsJson = json_encode(
                     <section class="room-card create-card" aria-labelledby="create-title">
                         <h2 class="section-title" id="create-title">Criar sala</h2>
                         <div class="create-fields">
-                            <div class="form-group has-icon ic-door">
-                                <label for="room-name" class="sr-only">Nome da sala</label>
-                                <input type="text" id="room-name" class="form-input" placeholder="Nome da sala" maxlength="100">
+                            <div class="form-group">
+                                <label for="room-name" class="field-label">Nome da sala</label>
+                                <div class="field-control has-icon ic-door">
+                                    <input type="text" id="room-name" class="form-input" placeholder="Ex.: Sala do time" maxlength="100">
+                                </div>
                             </div>
-                            <div class="form-group has-icon ic-users">
-                                <label for="max-participants" class="sr-only">Máximo de participantes</label>
-                                <input type="number" id="max-participants" class="form-input" value="8" min="2" max="10" title="Máximo de participantes">
+                            <div class="form-group">
+                                <label for="max-participants" class="field-label">Máx. pessoas</label>
+                                <div class="field-control has-icon ic-users">
+                                    <input type="number" id="max-participants" class="form-input" value="8" min="2" max="10" title="Máximo de participantes">
+                                </div>
                             </div>
                         </div>
-                        <button type="button" class="btn btn-primary btn-full btn-lg btn-create" id="create-room-btn">Criar sala</button>
-                        <p class="card-hint">Sua sala ativa é anunciada automaticamente para os outros computadores da rede local.</p>
+                        <button type="button" class="btn btn-primary btn-full btn-create" id="create-room-btn">Criar sala</button>
+                        <p class="card-hint">Sua sala é anunciada automaticamente na rede local.</p>
                     </section>
                 </div>
 
@@ -173,22 +172,26 @@ $prefsJson = json_encode(
                                     <path d="M7.3 7.3a6.7 6.7 0 0 0 0 9.4M16.7 16.7a6.7 6.7 0 0 0 0-9.4M4.2 4.2a11 11 0 0 0 0 15.6M19.8 19.8a11 11 0 0 0 0-15.6"/>
                                 </svg>
                             </span>
-                            <strong id="rooms-empty-title">Procurando salas próximas</strong>
-                            <p id="rooms-empty-detail">Quando alguém criar uma sala no Radmin VPN ou na mesma rede, ela aparece aqui.</p>
+                            <div class="rooms-empty-copy">
+                                <strong id="rooms-empty-title">Procurando salas próximas</strong>
+                                <p id="rooms-empty-detail">Quando alguém criar uma sala no Radmin VPN ou na mesma rede, ela aparece aqui.</p>
+                            </div>
                         </div>
                         <div class="rooms-list" id="rooms-list" role="list" aria-label="Salas ativas na rede"></div>
                     </div>
 
                     <div class="manual-join">
-                        <div class="divider" aria-hidden="true"><span>ou entre com um código</span></div>
+                        <p class="join-heading">Ou entre com um código</p>
                         <div class="join-row">
-                            <div class="form-group has-icon ic-hash">
+                            <div class="form-group">
                                 <label for="invite-code" class="sr-only">Código ou link do convite</label>
-                                <input type="text" id="invite-code" class="form-input form-input-code" placeholder="Código ou link do convite" maxlength="512" autocomplete="off" spellcheck="false">
+                                <div class="field-control has-icon ic-hash">
+                                    <input type="text" id="invite-code" class="form-input form-input-code" placeholder="Código ou link do convite" maxlength="512" autocomplete="off" spellcheck="false">
+                                </div>
                             </div>
                             <button type="button" class="btn btn-secondary btn-arrow" id="join-room-btn">Entrar</button>
                         </div>
-                        <p class="card-hint">Funciona com códigos novos de outros computadores e com códigos antigos desta instalação.</p>
+                        <p class="card-hint">Aceita códigos novos de outros computadores e antigos desta instalação.</p>
                     </div>
                 </section>
             </div>
@@ -381,6 +384,6 @@ $prefsJson = json_encode(
         </script>
         <script type="module" src="<?= Url::asset('assets/js/home.js') ?>"></script>
     </div>
-    <div class="build-signature" aria-label="Build <?= htmlspecialchars((string) Config::get('app.version', '1.1.1')) ?>">build <?= htmlspecialchars((string) Config::get('app.version', '1.1.1')) ?></div>
+    <div class="build-signature" aria-label="Build <?= htmlspecialchars((string) Config::get('app.version', '1.2.0')) ?>">build <?= htmlspecialchars((string) Config::get('app.version', '1.2.0')) ?></div>
 </body>
 </html>
