@@ -2,7 +2,7 @@
  * Gaming Calls Platform - Home Page Logic
  */
 
-import { Logger, Toast, Modal, Storage, API, Devices, Utils, SoundStore, RoomCode } from './utils.js?v=20261128';
+import { Logger, Toast, Modal, Storage, API, Devices, Utils, SoundStore, RoomCode } from './utils.js?v=20261130';
 
 const MAX_DISPLAY_NAME = 20;
 
@@ -18,14 +18,24 @@ const state = {
   avatar: '',
   preferences: {
     autoMute: true,
-    autoVideo: false,
-    noiseSuppression: true,
-    echoCancellation: true
+    autoVideo: false
   },
   availableAvatars: [
     // Avatar padrão (sem foto): cor sólida discreta, apenas para o preview
     { type: 'gradient', color: '#52525b' },
   ]
+};
+
+// Descoberta local: estado separado do perfil para nao afetar o restante da home.
+const discovery = {
+  rooms: [],
+  network: null,
+  loading: true,
+  inFlight: false,
+  failures: 0,
+  timer: null,
+  lastFetchAt: 0,
+  renderedSignature: null
 };
 
 // ============================================
@@ -50,6 +60,7 @@ document.addEventListener('DOMContentLoaded', async () => {
   await loadDevices();
 
   Modal.init();
+  startDiscovery();
 
   // Link de convite inválido: o room.php redireciona para cá com o aviso.
   if (new URLSearchParams(window.location.search).get('error') === 'invalid_room') {
@@ -71,8 +82,6 @@ function cacheElements() {
   
   // Preference checkboxes
   elements.autoMute = document.getElementById('auto-mute');
-  elements.noiseSuppression = document.getElementById('noise-suppression');
-  elements.echoCancellation = document.getElementById('echo-cancellation');
   
   // Action buttons
   elements.createRoomBtn = document.getElementById('create-room-btn');
@@ -80,6 +89,13 @@ function cacheElements() {
   elements.roomName = document.getElementById('room-name');
   elements.maxParticipants = document.getElementById('max-participants');
   elements.inviteCode = document.getElementById('invite-code');
+  elements.activeRooms = document.getElementById('active-rooms');
+  elements.roomsList = document.getElementById('rooms-list');
+  elements.roomsEmpty = document.getElementById('rooms-empty');
+  elements.roomsEmptyTitle = document.getElementById('rooms-empty-title');
+  elements.roomsEmptyDetail = document.getElementById('rooms-empty-detail');
+  elements.discoveryStatus = document.getElementById('discovery-status');
+  elements.discoveryStatusText = document.getElementById('discovery-status-text');
   
   // Settings
   elements.settingsBtn = document.getElementById('settings-btn');
@@ -128,8 +144,6 @@ function setupEventListeners() {
   
   // Preferences
   elements.autoMute.addEventListener('change', () => savePreference('autoMute', elements.autoMute.checked));
-  elements.noiseSuppression.addEventListener('change', () => savePreference('noiseSuppression', elements.noiseSuppression.checked));
-  elements.echoCancellation.addEventListener('change', () => savePreference('echoCancellation', elements.echoCancellation.checked));
 
   // Modo compacto: aplica/reverte o preset das opções de interface
   if (elements.compactMode) {
@@ -180,6 +194,10 @@ function setupEventListeners() {
   // Enter key handlers
   elements.roomName.addEventListener('keydown', (e) => { if (e.key === 'Enter') createRoom(); });
   elements.inviteCode.addEventListener('keydown', (e) => { if (e.key === 'Enter') joinRoom(); });
+  elements.roomsList.addEventListener('click', (e) => {
+    const button = e.target.closest('[data-room-code]');
+    if (button && !button.disabled) joinDiscoveredRoom(button.dataset.roomCode);
+  });
 }
 
 function debounce(fn, delay) {
@@ -207,8 +225,13 @@ function loadPreferences() {
   // Apply to UI
   elements.displayName.value = state.displayName;
   elements.autoMute.checked = state.preferences.autoMute;
-  elements.noiseSuppression.checked = state.preferences.noiseSuppression;
-  elements.echoCancellation.checked = state.preferences.echoCancellation;
+
+  // Migração: opções de áudio removidas não devem continuar salvas no perfil.
+  if (saved.preferences && typeof saved.preferences === 'object' && ('noiseSuppression' in saved.preferences || 'echoCancellation' in saved.preferences)) {
+    delete state.preferences.noiseSuppression;
+    delete state.preferences.echoCancellation;
+    saveProfileToStorage();
+  }
 
   // Interface: o toggle do perfil aplica o que estiver salvo
   const ui = Storage.get('uiPreferences', {});
@@ -641,6 +664,266 @@ async function handleSoundListClick(e) {
 }
 
 // ============================================
+// Descoberta de salas na rede local
+// ============================================
+function startDiscovery() {
+  if (!elements.roomsList) return;
+  refreshDiscovery();
+  discovery.timer = window.setInterval(() => {
+    if (document.hidden || discovery.inFlight) return;
+    refreshDiscovery();
+  }, 2500);
+
+  document.addEventListener('visibilitychange', () => {
+    if (!document.hidden) refreshDiscovery();
+  });
+  window.addEventListener('pageshow', (event) => {
+    if (event.persisted) refreshDiscovery();
+  });
+}
+
+async function refreshDiscovery() {
+  if (discovery.inFlight) return;
+  discovery.inFlight = true;
+  discovery.lastFetchAt = Date.now();
+
+  try {
+    const data = await API.get('/api/discovery/rooms.php');
+    if (!data || data.success !== true) throw new Error('Resposta inválida da descoberta');
+
+    discovery.failures = 0;
+    discovery.loading = false;
+    const network = data.network && typeof data.network === 'object' ? data.network : null;
+
+    if (!network || network.state !== 'available' || !network.host) {
+      discovery.network = network || { state: 'unavailable', error: 'Descoberta indisponível' };
+      discovery.rooms = [];
+      renderDiscovery();
+      return;
+    }
+
+    discovery.network = network;
+    const seen = new Set();
+    const rooms = [];
+    for (const raw of Array.isArray(data.rooms) ? data.rooms : []) {
+      const room = normalizeDiscoveredRoom(raw, network);
+      if (!room || seen.has(room.code)) continue;
+      seen.add(room.code);
+      rooms.push(room);
+    }
+    rooms.sort((a, b) => a.name.localeCompare(b.name, 'pt-BR') || a.code.localeCompare(b.code));
+    discovery.rooms = rooms;
+    renderDiscovery();
+  } catch (error) {
+    discovery.failures += 1;
+    Logger.warn('Falha ao atualizar salas da rede:', error);
+    // Um erro isolado pode ser um reload do daemon; so limpa depois de duas
+    // tentativas para a lista nao piscar.
+    if (discovery.failures >= 2) {
+      discovery.loading = false;
+      discovery.network = { state: 'unavailable', error: 'Não foi possível consultar a descoberta local' };
+      discovery.rooms = [];
+      renderDiscovery();
+    }
+  } finally {
+    discovery.inFlight = false;
+  }
+}
+
+function normalizeDiscoveredRoom(raw, network) {
+  if (!raw || typeof raw !== 'object') return null;
+  const code = String(raw.code || '').toUpperCase();
+  const decoded = RoomCode.decode(code);
+  const host = String(raw.host || '');
+  const port = Number(raw.port || 0);
+  const id = Number(raw.id || 0);
+  const participants = Number(raw.participants || 0);
+  const maxParticipants = Number(raw.maxParticipants || 0);
+  const name = String(raw.name || '').replace(/[\u0000-\u001f\u007f]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 100);
+
+  if (!decoded || decoded.host !== host || decoded.port !== port) return null;
+  if (!RoomCode.isShareableIpv4(decoded.host) || decoded.host === String(network.host || '')) return null;
+  if (!Number.isInteger(id) || id <= 0) return null;
+  if (!Number.isInteger(maxParticipants) || maxParticipants < 2 || maxParticipants > 10) return null;
+  if (!Number.isInteger(participants) || participants < 0 || participants > maxParticipants) return null;
+  if (!name) return null;
+
+  return {
+    id,
+    code,
+    name,
+    host: decoded.host,
+    port: decoded.port,
+    participants,
+    maxParticipants
+  };
+}
+
+function renderDiscovery() {
+  if (!elements.roomsList || !elements.discoveryStatus) return;
+
+  const online = discovery.network && discovery.network.state === 'available';
+  const count = discovery.rooms.length;
+  let status = 'loading';
+  let statusText = 'Procurando…';
+  let emptyTitle = 'Procurando salas próximas';
+  let emptyDetail = 'Quando alguém criar uma sala no Radmin VPN ou na mesma rede, ela aparece aqui.';
+
+  if (!discovery.loading && discovery.network?.state === 'starting') {
+    status = 'loading';
+    statusText = 'Procurando…';
+  } else if (!discovery.loading && !online) {
+    status = 'unavailable';
+    statusText = 'Rede indisponível';
+    emptyTitle = 'Descoberta indisponível';
+    emptyDetail = discovery.network?.error || 'Não foi possível detectar a rede local. Você ainda pode entrar com um código.';
+  } else if (!discovery.loading && online && count === 0) {
+    status = 'empty';
+    statusText = 'Nenhuma sala';
+    emptyTitle = 'Nenhuma sala por aqui';
+    emptyDetail = 'Crie uma sala neste computador ou peça o código a alguém na mesma rede.';
+  } else if (online && count > 0) {
+    status = 'online';
+    statusText = count === 1 ? '1 sala' : count + ' salas';
+  }
+
+  elements.discoveryStatus.dataset.state = status;
+  setText(elements.discoveryStatusText, statusText);
+  setText(elements.roomsEmptyTitle, emptyTitle);
+  setText(elements.roomsEmptyDetail, emptyDetail);
+  if (elements.roomsEmpty) elements.roomsEmpty.hidden = online && count > 0;
+
+  // O polling nao deve recriar a lista a cada 2,5 s: isso tiraria o foco do
+  // teclado e faria leitores de tela repetirem as mesmas salas.
+  const signature = discovery.rooms
+    .map((room) => [room.id, room.code, room.name, room.participants, room.maxParticipants].join('\u0001'))
+    .join('\u0002');
+  if (signature !== discovery.renderedSignature) {
+    const focusedCode = document.activeElement?.closest?.('[data-room-code]')?.dataset.roomCode;
+    discovery.renderedSignature = signature;
+    elements.roomsList.replaceChildren(...discovery.rooms.map(createRoomItem));
+    if (focusedCode) {
+      const restored = Array.from(elements.roomsList.querySelectorAll('[data-room-code]'))
+        .find((button) => button.dataset.roomCode === focusedCode);
+      if (restored) restored.focus({ preventScroll: true });
+    }
+  }
+}
+
+function setText(element, value) {
+  if (element && element.textContent !== value) element.textContent = value;
+}
+
+function createRoomItem(room) {
+  const item = document.createElement('div');
+  item.className = 'room-item';
+  item.setAttribute('role', 'listitem');
+
+  const main = document.createElement('div');
+  main.className = 'room-item-main';
+
+  const title = document.createElement('div');
+  title.className = 'room-item-title';
+  const heading = document.createElement('h3');
+  heading.textContent = room.name;
+  heading.title = room.name;
+  title.appendChild(heading);
+
+  const meta = document.createElement('div');
+  meta.className = 'room-item-meta';
+  const code = document.createElement('span');
+  code.className = 'room-item-code';
+  code.textContent = room.code;
+  const count = document.createElement('span');
+  count.className = 'room-item-count';
+  count.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/></svg>';
+  count.appendChild(document.createTextNode(room.participants + '/' + room.maxParticipants));
+  meta.append(code, count);
+  main.append(title, meta);
+
+  const full = room.participants >= room.maxParticipants;
+  const button = document.createElement('button');
+  button.type = 'button';
+  button.className = 'btn btn-secondary room-join-btn';
+  button.dataset.roomCode = room.code;
+  button.disabled = full;
+  button.textContent = full ? 'Cheia' : 'Entrar';
+  button.setAttribute('aria-label', full ? 'Sala cheia: ' + room.name : 'Entrar na sala ' + room.name);
+  if (full) item.classList.add('is-full');
+
+  item.append(main, button);
+  return item;
+}
+
+async function joinDiscoveredRoom(code) {
+  const room = discovery.rooms.find((candidate) => candidate.code === code);
+  if (!room) {
+    Toast.error('Sala não encontrada na rede');
+    refreshDiscovery();
+    return;
+  }
+
+  const decoded = RoomCode.decode(code);
+  if (!decoded || decoded.host !== room.host) {
+    Toast.error('Anúncio de sala inválido');
+    refreshDiscovery();
+    return;
+  }
+
+  const button = Array.from(elements.roomsList.querySelectorAll('[data-room-code]'))
+    .find((candidate) => candidate.dataset.roomCode === code);
+  if (button) {
+    button.disabled = true;
+    button.textContent = 'Entrando…';
+  }
+
+  try {
+    const check = await API.post('/api/discovery/check.php', { code });
+    if (check.roomFound === false) {
+      discovery.rooms = discovery.rooms.filter((candidate) => candidate.code !== code);
+      renderDiscovery();
+      throw new Error('A sala foi encerrada');
+    }
+    if (check.available !== true) {
+      throw new Error(check.message || 'Host indisponível no momento');
+    }
+    if (check.roomFound !== true) {
+      throw new Error(check.message || 'Não foi possível confirmar a sala no host');
+    }
+    if (check.canJoin !== true) {
+      Toast.error('A sala está cheia. Tente outra.');
+      if (button) {
+        button.disabled = false;
+        button.textContent = 'Entrar';
+      }
+      refreshDiscovery();
+      return;
+    }
+    await navigateToEncodedRoom(decoded, code);
+  } catch (error) {
+    Logger.error('Falha ao entrar em sala descoberta:', error);
+    Toast.error(error.message || 'Não foi possível entrar na sala');
+    if (button) {
+      button.disabled = false;
+      button.textContent = 'Entrar';
+    }
+    refreshDiscovery();
+  }
+}
+
+async function navigateToEncodedRoom(decoded, code) {
+  const canonical = RoomCode.decode(code);
+  if (!canonical || !decoded || canonical.host !== decoded.host) {
+    throw new Error('Código de sala inválido');
+  }
+
+  const displayName = clampDisplayName(elements.displayName.value.trim() || state.displayName || 'Jogador');
+  const avatar = await avatarForInvitation();
+  const hash = inviteHandoffHash('', displayName, avatar);
+  window.location.href = RoomCode.joinUrl(canonical) + (hash ? '#' + hash : '');
+}
+
+// ============================================
 // Room Actions
 // ============================================
 async function createRoom() {
@@ -801,9 +1084,9 @@ async function joinRoom() {
   const remoteRoom = RoomCode.decode(inviteCode);
   if (remoteRoom) {
     try {
-      const avatar = await avatarForInvitation();
-      const hash = inviteHandoffHash('', displayName, avatar);
-      window.location.href = RoomCode.joinUrl(remoteRoom) + (hash ? '#' + hash : '');
+      // Mesmo caminho usado pela lista: resolve o host anunciado e entrega
+      // nome/avatar pelo hash, sem consultar o banco local.
+      await navigateToEncodedRoom(remoteRoom, inviteCode);
     } catch (e) {
       Logger.error('Invite handoff failed:', e);
       Toast.error(e.message || 'Não foi possível abrir o convite');

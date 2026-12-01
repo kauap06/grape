@@ -44,7 +44,7 @@ if ([string]::IsNullOrWhiteSpace($Version)) {
     if ([string]::IsNullOrWhiteSpace($Version)) {
         $fileVersion = (Get-Item -LiteralPath (Join-Path $Source "Grape.exe")).VersionInfo.FileVersion
         if ($fileVersion -match "^([0-9]+\.[0-9]+\.[0-9]+)") { $Version = $Matches[1] }
-        else { $Version = "1.0.12" }
+        else { $Version = "1.1.0" }
     }
 }
 if ($Version -notmatch '^\d+\.\d+\.\d+$') { throw "Versão inválida: $Version" }

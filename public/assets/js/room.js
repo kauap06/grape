@@ -4,7 +4,7 @@
  * (câmera e/ou tela de quem está selecionado).
  */
 
-import { Logger, Toast, Modal, Storage, Devices, Utils, API, SoundStore } from './utils.js?v=20261128';
+import { Logger, Toast, Modal, Storage, Devices, Utils, API, SoundStore } from './utils.js?v=20261130';
 
 // ============================================
 // Constantes
@@ -129,9 +129,7 @@ const state = {
   settings: {
     videoQuality: 'auto',
     maxBitrate: 2500,
-    frameRate: 30,
-    noiseSuppression: true,
-    echoCancellation: true
+    frameRate: 30
   }
 };
 
@@ -497,8 +495,6 @@ function cacheElements() {
   elements.maxBitrate = $('max-bitrate');
   elements.maxBitrateValue = $('max-bitrate-value');
   elements.frameRate = $('frame-rate');
-  elements.noiseSuppression = $('noise-suppression');
-  elements.echoCancellation = $('echo-cancellation');
 
   // Aba de perfil
   elements.settingsTabs = document.querySelectorAll('.settings-tab');
@@ -664,13 +660,6 @@ function setupEventListeners() {
   elements.maxBitrate?.addEventListener('input', (e) => {
     if (elements.maxBitrateValue) elements.maxBitrateValue.textContent = `${e.target.value} kbps`;
   });
-  elements.noiseSuppression?.addEventListener('change', (e) => {
-    state.settings.noiseSuppression = e.target.checked;
-  });
-  elements.echoCancellation?.addEventListener('change', (e) => {
-    state.settings.echoCancellation = e.target.checked;
-  });
-
   // Window events
   window.addEventListener('beforeunload', cleanup);
   window.addEventListener('resize', () => {
@@ -784,14 +773,18 @@ function playMedia(el) {
 // ============================================
 function loadSettings() {
   const saved = Storage.get('roomSettings', {});
+  // Opcoes removidas de versoes antigas nao devem sobreviver no navegador.
+  if (saved && typeof saved === 'object' && ('noiseSuppression' in saved || 'echoCancellation' in saved)) {
+    delete saved.noiseSuppression;
+    delete saved.echoCancellation;
+    Storage.set('roomSettings', saved);
+  }
   state.settings = { ...state.settings, ...saved };
 
   if (elements.videoQuality) elements.videoQuality.value = state.settings.videoQuality;
   if (elements.maxBitrate) elements.maxBitrate.value = state.settings.maxBitrate;
   if (elements.maxBitrateValue) elements.maxBitrateValue.textContent = `${state.settings.maxBitrate} kbps`;
   if (elements.frameRate) elements.frameRate.value = state.settings.frameRate;
-  if (elements.noiseSuppression) elements.noiseSuppression.checked = state.settings.noiseSuppression;
-  if (elements.echoCancellation) elements.echoCancellation.checked = state.settings.echoCancellation;
   refreshMediaDevices();
 }
 
@@ -871,8 +864,6 @@ async function switchInputDevice(kind, deviceId) {
   const constraints = kind === 'audio'
     ? { audio: {
         ...(deviceId ? { deviceId: { exact: deviceId } } : {}),
-        echoCancellation: state.settings.echoCancellation,
-        noiseSuppression: state.settings.noiseSuppression,
         autoGainControl: true
       } }
     : { video: {
@@ -1328,9 +1319,7 @@ async function saveSettings() {
   state.settings = {
     videoQuality: elements.videoQuality?.value || 'auto',
     maxBitrate: parseInt(elements.maxBitrate?.value) || 2500,
-    frameRate: parseInt(elements.frameRate?.value) || 30,
-    noiseSuppression: elements.noiseSuppression?.checked ?? true,
-    echoCancellation: elements.echoCancellation?.checked ?? true
+    frameRate: parseInt(elements.frameRate?.value) || 30
   };
 
   const nextDevices = {
@@ -2302,9 +2291,7 @@ async function initializeLocalMedia() {
       height: 720,
       frameRate: 30,
       deviceId: devicePrefs.cameraId || undefined,
-      audioDeviceId: micValido || undefined,
-      noiseSuppression: state.settings.noiseSuppression,
-      echoCancellation: state.settings.echoCancellation
+      audioDeviceId: micValido || undefined
     });
 
     // Só abre a câmera se ela deve começar ligada; senão a luz nem acende

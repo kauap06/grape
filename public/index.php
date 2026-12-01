@@ -83,96 +83,112 @@ $prefsJson = json_encode(
         <main class="main-content">
             <h1 class="sr-only">Grape</h1>
             <div class="home-grid">
-                <!-- Perfil -->
-                <section class="profile-card" id="profile-card" aria-labelledby="profile-title">
-                    <h2 class="section-title" id="profile-title">Perfil</h2>
-                    <div class="profile-grid">
-                        <div class="profile-identity">
-                            <div class="avatar-preview" id="avatar-preview" aria-hidden="true">
-                                <span id="avatar-initials"><?= $displayName ? strtoupper($displayName[0]) : '?' ?></span>
-                            </div>
-                            <div class="form-group">
-                                <label for="display-name" class="sr-only">Nome</label>
-                                <input
-                                    type="text"
-                                    id="display-name"
-                                    class="form-input"
-                                    placeholder="Seu nome"
-                                    value="<?= htmlspecialchars($displayName) ?>"
-                                    maxlength="20"
-                                >
+                <div class="home-column">
+                    <!-- Perfil -->
+                    <section class="profile-card" id="profile-card" aria-labelledby="profile-title">
+                        <h2 class="section-title" id="profile-title">Perfil</h2>
+                        <div class="profile-grid">
+                            <div class="profile-identity">
+                                <div class="avatar-preview" id="avatar-preview" aria-hidden="true">
+                                    <span id="avatar-initials"><?= $displayName ? strtoupper($displayName[0]) : '?' ?></span>
+                                </div>
+                                <div class="form-group">
+                                    <label for="display-name" class="sr-only">Nome</label>
+                                    <input
+                                        type="text"
+                                        id="display-name"
+                                        class="form-input"
+                                        placeholder="Seu nome"
+                                        value="<?= htmlspecialchars($displayName) ?>"
+                                        maxlength="20"
+                                    >
+                                </div>
+
+                                <div class="avatar-selector">
+                                    <input type="file" id="avatar-upload" accept="image/*" hidden>
+                                    <button type="button" class="avatar-upload-btn" id="custom-avatar-btn">
+                                        <span class="avatar-upload-icon" aria-hidden="true"></span>
+                                        Enviar foto
+                                    </button>
+                                </div>
                             </div>
 
-                            <div class="avatar-selector">
-                                <input type="file" id="avatar-upload" accept="image/*" hidden>
-                                <button type="button" class="avatar-upload-btn" id="custom-avatar-btn">
-                                    <span class="avatar-upload-icon" aria-hidden="true"></span>
-                                    Enviar foto
-                                </button>
+                            <div class="profile-preferences" role="group" aria-label="Preferências">
+                                <div class="preferences-grid preferences-grid-single">
+                                    <label class="preference-item">
+                                        <input type="checkbox" id="auto-mute" checked>
+                                        <span>Mudo ao entrar</span>
+                                    </label>
+                                </div>
+                                <label class="preference-switch" for="compact-mode">
+                                    <input type="checkbox" id="compact-mode" role="switch">
+                                    <span class="switch-track" aria-hidden="true"><span class="switch-thumb"></span></span>
+                                    <span class="switch-label">
+                                        Modo compacto
+                                        <small>Visual minimalista, sem animações</small>
+                                    </span>
+                                </label>
                             </div>
                         </div>
 
-                        <div class="profile-preferences" role="group" aria-label="Preferências de áudio">
-                            <div class="preferences-grid">
-                                <label class="preference-item">
-                                    <input type="checkbox" id="auto-mute" checked>
-                                    <span>Mudo ao entrar</span>
-                                </label>
-                                <label class="preference-item">
-                                    <input type="checkbox" id="noise-suppression" checked>
-                                    <span>Supressão de ruído</span>
-                                </label>
-                                <label class="preference-item">
-                                    <input type="checkbox" id="echo-cancellation" checked>
-                                    <span>Cancelamento de eco</span>
-                                </label>
-                            </div>
-                            <label class="preference-switch" for="compact-mode">
-                                <input type="checkbox" id="compact-mode" role="switch">
-                                <span class="switch-track" aria-hidden="true"><span class="switch-thumb"></span></span>
-                                <span class="switch-label">
-                                    Modo compacto
-                                    <small>Visual minimalista, sem animações</small>
-                                </span>
-                            </label>
+                        <div class="profile-footer">
+                            <button type="button" class="btn btn-primary btn-full btn-lg btn-arrow" id="save-profile-btn">Salvar perfil</button>
                         </div>
+                    </section>
+
+                    <!-- Criar sala -->
+                    <section class="room-card create-card" aria-labelledby="create-title">
+                        <h2 class="section-title" id="create-title">Criar sala</h2>
+                        <div class="create-fields">
+                            <div class="form-group has-icon ic-door">
+                                <label for="room-name" class="sr-only">Nome da sala</label>
+                                <input type="text" id="room-name" class="form-input" placeholder="Nome da sala" maxlength="100">
+                            </div>
+                            <div class="form-group has-icon ic-users">
+                                <label for="max-participants" class="sr-only">Máximo de participantes</label>
+                                <input type="number" id="max-participants" class="form-input" value="8" min="2" max="10" title="Máximo de participantes">
+                            </div>
+                        </div>
+                        <button type="button" class="btn btn-primary btn-full btn-lg btn-create" id="create-room-btn">Criar sala</button>
+                        <p class="card-hint">Sua sala ativa é anunciada automaticamente para os outros computadores da rede local.</p>
+                    </section>
+                </div>
+
+                <!-- Salas na rede e entrada manual -->
+                <section class="room-card rooms-card" aria-labelledby="room-title">
+                    <div class="rooms-head">
+                        <h2 class="section-title" id="room-title">Salas na rede</h2>
+                        <span class="discovery-status" id="discovery-status" data-state="loading" aria-live="polite">
+                            <span class="discovery-dot" aria-hidden="true"></span>
+                            <span id="discovery-status-text">Procurando…</span>
+                        </span>
+                    </div>
+                    <p class="rooms-lead">Descoberta automática na sua rede local. O Radmin VPN tem prioridade.</p>
+
+                    <div class="active-rooms" id="active-rooms">
+                        <div class="rooms-empty" id="rooms-empty">
+                            <span class="rooms-empty-icon" aria-hidden="true">
+                                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+                                    <circle cx="12" cy="12" r="2"/>
+                                    <path d="M7.3 7.3a6.7 6.7 0 0 0 0 9.4M16.7 16.7a6.7 6.7 0 0 0 0-9.4M4.2 4.2a11 11 0 0 0 0 15.6M19.8 19.8a11 11 0 0 0 0-15.6"/>
+                                </svg>
+                            </span>
+                            <strong id="rooms-empty-title">Procurando salas próximas</strong>
+                            <p id="rooms-empty-detail">Quando alguém criar uma sala no Radmin VPN ou na mesma rede, ela aparece aqui.</p>
+                        </div>
+                        <div class="rooms-list" id="rooms-list" role="list" aria-label="Salas ativas na rede"></div>
                     </div>
 
-                    <div class="profile-footer">
-                        <button type="button" class="btn btn-primary btn-full btn-lg btn-arrow" id="save-profile-btn">Salvar</button>
-                    </div>
-                </section>
-
-                <!-- Sala: criar / entrar -->
-                <section class="room-card" aria-labelledby="room-title">
-                    <h2 class="section-title" id="room-title">Sala</h2>
-
-                    <div class="tiles">
-                        <article class="action-card tile" id="create-room-card" aria-label="Criar sala">
-                            <div class="create-fields">
-                                <div class="form-group has-icon ic-door">
-                                    <label for="room-name" class="sr-only">Nome da sala</label>
-                                    <input type="text" id="room-name" class="form-input" placeholder="Nome da sala" maxlength="100">
-                                </div>
-                                <div class="form-group has-icon ic-users">
-                                    <label for="max-participants" class="sr-only">Máximo de participantes</label>
-                                    <input type="number" id="max-participants" class="form-input" value="8" min="2" max="10" title="Máximo de participantes">
-                                </div>
+                    <div class="manual-join">
+                        <div class="divider" aria-hidden="true"><span>ou entre com um código</span></div>
+                        <div class="join-row">
+                            <div class="form-group has-icon ic-hash">
+                                <label for="invite-code" class="sr-only">Código ou link do convite</label>
+                                <input type="text" id="invite-code" class="form-input form-input-code" placeholder="Código ou link do convite" maxlength="512" autocomplete="off" spellcheck="false">
                             </div>
-                            <button type="button" class="btn btn-primary btn-full btn-lg btn-create" id="create-room-btn">Criar sala</button>
-                        </article>
-
-                        <div class="divider" aria-hidden="true"><span>ou</span></div>
-
-                        <article class="action-card tile" id="join-room-card" aria-label="Entrar na sala">
-                            <div class="join-row">
-                                <div class="form-group has-icon ic-hash">
-                                    <label for="invite-code" class="sr-only">Código ou link do convite</label>
-                                    <input type="text" id="invite-code" class="form-input form-input-code" placeholder="Código ou link do convite" maxlength="512" autocomplete="off" spellcheck="false">
-                                </div>
-                                <button type="button" class="btn btn-secondary btn-arrow" id="join-room-btn">Entrar</button>
-                            </div>
-                        </article>
+                            <button type="button" class="btn btn-secondary btn-arrow" id="join-room-btn">Entrar</button>
+                        </div>
+                        <p class="card-hint">Funciona com códigos novos de outros computadores e com códigos antigos desta instalação.</p>
                     </div>
                 </section>
             </div>
@@ -365,6 +381,6 @@ $prefsJson = json_encode(
         </script>
         <script type="module" src="<?= Url::asset('assets/js/home.js') ?>"></script>
     </div>
-    <div class="build-signature" aria-label="Build <?= htmlspecialchars((string) Config::get('app.version', '1.0.12')) ?>">build <?= htmlspecialchars((string) Config::get('app.version', '1.0.12')) ?></div>
+    <div class="build-signature" aria-label="Build <?= htmlspecialchars((string) Config::get('app.version', '1.1.0')) ?>">build <?= htmlspecialchars((string) Config::get('app.version', '1.1.0')) ?></div>
 </body>
 </html>

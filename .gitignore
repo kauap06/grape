@@ -13,6 +13,7 @@ portable/php/conf.d/
 # Sessoes PHP e perfil do WebView2: dados de execucao - nao versionar
 data/sessions/*
 !data/sessions/.gitkeep
+data/discovery-state.json
 data/webview2/
 data/tls/
 

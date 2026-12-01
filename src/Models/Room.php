@@ -208,6 +208,30 @@ class Room
         return (int)$stmt->fetchColumn();
     }
 
+    /**
+     * Salas ativas e destravadas anunciadas por este host. O contador vem na
+     * mesma consulta para o daemon nao fazer N+1 a cada anuncio.
+     *
+     * @return array<int,array<string,mixed>>
+     */
+    public static function findDiscoverableByHost(string $hostAddress): array
+    {
+        $db = Database::getInstance();
+        $stmt = $db->prepare(
+            "SELECT r.*,
+                    (SELECT COUNT(*) FROM `room_participants` p
+                      WHERE p.`room_id` = r.`id` AND p.`is_active` = 1) AS active_participants
+               FROM `rooms` r
+              WHERE r.`is_active` = 1
+                AND r.`is_locked` = 0
+                AND r.`host_address` = ?
+                AND (r.`expires_at` IS NULL OR r.`expires_at` > NOW())
+              ORDER BY r.`created_at` ASC"
+        );
+        $stmt->execute([$hostAddress]);
+        return $stmt->fetchAll();
+    }
+
     public function canJoin(): bool
     {
         if (!$this->isActive) {

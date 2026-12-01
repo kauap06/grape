@@ -130,8 +130,12 @@ if defined GRAPE_HOST_IP set "SHARE_IP=%GRAPE_HOST_IP%"
 set "BIND_IP="
 if defined GRAPE_BIND_IP set "BIND_IP=%GRAPE_BIND_IP%"
 set RADMIN_IP=
-if not defined RADMIN_IP for /f "usebackq delims=" %%i in (`powershell -NoProfile -Command "(Get-NetIPAddress -AddressFamily IPv4 | Where-Object { $_.IPAddress -like '26.*' } | Select-Object -First 1).IPAddress"`) do set RADMIN_IP=%%i
-if not defined RADMIN_IP for /f "usebackq delims=" %%i in (`powershell -NoProfile -Command "$r = Get-NetRoute -DestinationPrefix '0.0.0.0/0' -ErrorAction SilentlyContinue | Sort-Object RouteMetric | Select-Object -First 1; if ($r) { (Get-NetIPAddress -AddressFamily IPv4 -InterfaceIndex $r.InterfaceIndex -ErrorAction SilentlyContinue | Where-Object { $_.IPAddress -notlike '169.254.*' } | Select-Object -First 1).IPAddress }"`) do set RADMIN_IP=%%i
+if not defined RADMIN_IP (
+    set "DETECT_IP_FILE=%TEMP%\grape-detect-ip-%RANDOM%.txt"
+    "%PHP_EXE%" "%PROJECT_DIR%\bin\detect-network.php" > "!DETECT_IP_FILE!" 2>nul
+    if exist "!DETECT_IP_FILE!" set /p RADMIN_IP=<"!DETECT_IP_FILE!"
+    if exist "!DETECT_IP_FILE!" del /q "!DETECT_IP_FILE!" >nul 2>&1
+)
 if not defined RADMIN_IP (
     echo AVISO: nenhum IP compartilhavel encontrado; a sala funcionara apenas neste PC.
     set RADMIN_IP=127.0.0.1
@@ -188,6 +192,10 @@ for /l %%n in (1,1,60) do (
     )
 )
 if !HTTPS_OK! EQU 0 call :fail HTTPS "Caddy" "O acesso HTTPS nao respondeu em localhost:8443. Consulte logs\caddy.log." 50
+
+REM ---- Descoberta de salas na rede local --------------------------------------
+call :stage DISCOVERY "Procurando salas na rede local" "Descoberta"
+start "Grape Discovery" %HIDDEN% /D "%PROJECT_DIR%" cmd /c ""%PHP_EXE%" bin\discovery-server.php > "%PROJECT_DIR%\logs\discovery.log" 2>&1"
 
 REM ---- CA e instalador para convidados ----------------------------------------
 call :stage CERTIFICATES "Preparando o certificado de seguranca" "Certificado"

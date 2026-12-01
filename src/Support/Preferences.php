@@ -80,7 +80,26 @@ class Preferences
         }
 
         $data = json_decode($raw, true);
-        return is_array($data) ? $data : [];
+        if (!is_array($data)) {
+            return [];
+        }
+
+        // Opcoes de processamento de audio removidas do produto. Limpa o que
+        // ficou salvo por versoes antigas para nao reaparecer em nenhuma tela.
+        $before = $data;
+        foreach (['noiseSuppression', 'echoCancellation'] as $obsolete) {
+            if (isset($data['profile']['preferences']) && is_array($data['profile']['preferences'])) {
+                unset($data['profile']['preferences'][$obsolete]);
+            }
+            if (isset($data['roomSettings']) && is_array($data['roomSettings'])) {
+                unset($data['roomSettings'][$obsolete]);
+            }
+        }
+        if ($data !== $before) {
+            self::save($data, $key);
+        }
+
+        return $data;
     }
 
     /**

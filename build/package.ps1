@@ -204,7 +204,7 @@ $readme = @(
     "1. Extraia a pasta inteira para um local com permissão de escrita.",
     "2. Abra Grape.exe.",
     "3. Na primeira execução, o Windows pode pedir permissão para confiar no certificado local do Grape. Isso é necessário para HTTPS, câmera, microfone e transmissão de tela.",
-    "4. O Windows também pode perguntar se o Caddy pode usar redes privadas. Permita para que os convidados consigam entrar nas salas.",
+    "4. O Windows também pode perguntar se o Caddy e o PHP podem usar redes privadas. Permita para que os convidados entrem nas salas e para que a descoberta automática funcione (UDP 45873).",
     "5. Feche a janela para encerrar o aplicativo e todos os serviços.",
     "",
     "Não abra Grape.exe de dentro de um ZIP e não mova o executável para fora desta pasta.",

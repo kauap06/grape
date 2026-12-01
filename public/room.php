@@ -359,7 +359,7 @@ $prefsJson = json_encode(
                         </div>
                     </section>
 
-                    <!-- Áudio e vídeo -->
+                    <!-- Dispositivos -->
                     <section class="settings-panel" id="settings-panel-devices" role="tabpanel" aria-labelledby="settings-tab-devices" data-panel="devices" hidden>
                         <div class="settings-group device-selectors">
                             <div>
@@ -373,19 +373,6 @@ $prefsJson = json_encode(
                             <div>
                                 <label for="speaker-select" class="form-label">Alto-falante</label>
                                 <select id="speaker-select" class="form-select"></select>
-                            </div>
-                        </div>
-                        <div class="settings-group">
-                            <span class="form-label">Áudio</span>
-                            <div class="switch-list">
-                                <label class="switch-row">
-                                    <span class="switch-text"><strong>Supressão de ruído</strong><small>Reduz ruídos de fundo.</small></span>
-                                    <input type="checkbox" id="noise-suppression" class="switch" checked>
-                                </label>
-                                <label class="switch-row">
-                                    <span class="switch-text"><strong>Cancelamento de eco</strong><small>Evita eco do alto-falante.</small></span>
-                                    <input type="checkbox" id="echo-cancellation" class="switch" checked>
-                                </label>
                             </div>
                         </div>
                     </section>
@@ -449,7 +436,7 @@ $prefsJson = json_encode(
         <div class="toast-container" id="toast-container"></div>
     </div>
 
-    <div class="build-signature" aria-label="Build <?= htmlspecialchars((string) Config::get('app.version', '1.0.12')) ?>">build <?= htmlspecialchars((string) Config::get('app.version', '1.0.12')) ?></div>
+    <div class="build-signature" aria-label="Build <?= htmlspecialchars((string) Config::get('app.version', '1.1.0')) ?>">build <?= htmlspecialchars((string) Config::get('app.version', '1.1.0')) ?></div>
 
     <script nonce="<?= $cspNonce ?>">
         window.APP_CONFIG = {

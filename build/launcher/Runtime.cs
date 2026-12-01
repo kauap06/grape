@@ -93,7 +93,7 @@ namespace Grape.Launcher
             value = (value ?? String.Empty).Trim().ToUpperInvariant();
             if (value == "PREPARING" || value == "DEPENDENCIES" || value == "PORTS") return StartupStage.PreparingDependencies;
             if (value == "DATABASE") return StartupStage.InitializingDatabase;
-            if (value == "SERVICES" || value == "WEBSOCKET" || value == "HTTPS") return StartupStage.StartingServices;
+            if (value == "SERVICES" || value == "WEBSOCKET" || value == "HTTPS" || value == "DISCOVERY") return StartupStage.StartingServices;
             if (value == "CERTIFICATES") return StartupStage.PreparingCertificates;
             if (value == "READY") return StartupStage.VerifyingServices;
             return StartupStage.NotInitialized;

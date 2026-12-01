@@ -545,8 +545,6 @@ const Devices = {
 
     if (audio) {
       constraints.audio = {
-        echoCancellation: options.echoCancellation ?? true,
-        noiseSuppression: options.noiseSuppression ?? true,
         autoGainControl: true,
         sampleRate: 48000,
         channelCount: 2,

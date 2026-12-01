@@ -7,7 +7,7 @@
 $grapeVersionFile = dirname(__DIR__) . DIRECTORY_SEPARATOR . 'VERSION';
 $grapeVersion = is_readable($grapeVersionFile) ? trim((string) file_get_contents($grapeVersionFile)) : '';
 if ($grapeVersion === '' || !preg_match('/^\d+\.\d+\.\d+$/', $grapeVersion)) {
-    $grapeVersion = '1.0.12';
+    $grapeVersion = '1.1.0';
 }
 
 return [
@@ -104,15 +104,11 @@ return [
         ],
         'audio' => [
             'default' => [
-                'echoCancellation' => true,
-                'noiseSuppression' => true,
                 'autoGainControl' => true,
                 'sampleRate' => 48000,
                 'channelCount' => 2,
             ],
             'system' => [
-                'echoCancellation' => false,
-                'noiseSuppression' => false,
                 'autoGainControl' => false,
             ],
         ],
