@@ -5,7 +5,11 @@ param(
     [string]$Version = "",
     [ValidateSet("none", "zip", "bzip", "lzma", "lzma2/fast", "lzma2/max", "lzma2/ultra", "lzma2/ultra64")]
     [string]$Compression = "lzma2/max",
-    [switch]$SkipAssets
+    [switch]$SkipAssets,
+    [string]$ReleaseTag = "",
+    [string]$ReleaseNotesUrl = "",
+    [string]$ReleaseSigningKey = "",
+    [switch]$SkipReleaseManifest
 )
 
 $ErrorActionPreference = "Stop"
@@ -44,10 +48,21 @@ if ([string]::IsNullOrWhiteSpace($Version)) {
     if ([string]::IsNullOrWhiteSpace($Version)) {
         $fileVersion = (Get-Item -LiteralPath (Join-Path $Source "Grape.exe")).VersionInfo.FileVersion
         if ($fileVersion -match "^([0-9]+\.[0-9]+\.[0-9]+)") { $Version = $Matches[1] }
-        else { $Version = "1.1.0" }
+        else { $Version = "1.1.1" }
     }
 }
 if ($Version -notmatch '^\d+\.\d+\.\d+$') { throw "Versão inválida: $Version" }
+
+$signingKey = $ReleaseSigningKey
+if (-not $SkipReleaseManifest) {
+    if ([string]::IsNullOrWhiteSpace($signingKey)) {
+        $signingKey = Join-Path $env:USERPROFILE ".grape-update\private-key.xml"
+    }
+    if (-not (Test-Path -LiteralPath $signingKey)) {
+        throw ("Chave de assinatura não encontrada em $signingKey. " +
+            "Use -ReleaseSigningKey ou -SkipReleaseManifest para compilar sem o manifesto.")
+    }
+}
 
 if (-not $SkipAssets) {
     Write-Host "Gerando imagens do instalador..."
@@ -97,3 +112,21 @@ Write-Host ("Instalador: " + $setup.FullName)
 Write-Host ("Tamanho:    " + [Math]::Round($setup.Length / 1MB, 1) + " MB")
 Write-Host ("SHA256:     " + $hash)
 Write-Host ("Info:       " + $infoPath)
+
+if (-not $SkipReleaseManifest) {
+    $manifestDir = Join-Path $OutputDir ("release-" + $Version)
+    $releaseArgs = @{
+        Installer = $setupPath
+        Version = $Version
+        OutputDir = $manifestDir
+        PrivateKeyPath = $signingKey
+    }
+    if (-not [string]::IsNullOrWhiteSpace($ReleaseTag)) { $releaseArgs.Tag = $ReleaseTag }
+    if (-not [string]::IsNullOrWhiteSpace($ReleaseNotesUrl)) { $releaseArgs.NotesUrl = $ReleaseNotesUrl }
+    Write-Host ""
+    Write-Host "Gerando manifesto assinado da release..."
+    & (Join-Path $scriptDir "release.ps1") @releaseArgs
+    if ($LASTEXITCODE -ne 0) { throw "Falha ao gerar o manifesto da release (código $LASTEXITCODE)." }
+    Write-Host ("Manifesto:  " + (Join-Path $manifestDir "latest.json"))
+    Write-Host ("Assinatura: " + (Join-Path $manifestDir "latest.json.sig"))
+}

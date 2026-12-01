@@ -144,12 +144,21 @@ O instalador recomendado é gerado com Inno Setup 6:
 powershell -NoProfile -ExecutionPolicy Bypass -File build\installer.ps1
 ```
 
-Saída: `dist\GrapeSetup-<versão>.exe` e `dist\GrapeSetup-<versão>.txt`. O script usa
-`VERSION`, o pacote `dist\Grape` e o compilador em
+Saída: `dist\GrapeSetup-<versão>.exe`, `dist\GrapeSetup-<versão>.txt`,
+`dist\release-<versão>\latest.json` e `latest.json.sig`. O script usa `VERSION`, o pacote
+`dist\Grape` e o compilador em
 `%LOCALAPPDATA%\Programs\Inno Setup 6\ISCC.exe` (ou nos caminhos padrão de instalação).
 O instalador é por usuário (`PrivilegesRequired=lowest`), instala em
 `%LOCALAPPDATA%\Grape\app` e preserva `config\local.php`, `data`, `logs`,
 `portable\mariadb\data` e o certificado local. Ele inclui o `GrapeUpdater.exe`.
+
+O manifesto é gerado automaticamente ao final da compilação usando
+`%USERPROFILE%\.grape-update\private-key.xml`. Para usar outra chave, passe
+`-ReleaseSigningKey`; para gerar a release com outra tag, passe `-ReleaseTag`. Se a chave
+não existir, a compilação falha; use `-SkipReleaseManifest` apenas para builds sem
+assinatura. A tag padrão encurta o patch zero
+(`1.1.0` vira `v1.1`; `1.0.12` vira `v1.0.12`). Envie o instalador, `latest.json` e
+`latest.json.sig` juntos na release do GitHub.
 
 ### Como a atualização funciona
 
@@ -184,12 +193,15 @@ O estado fica em `updates\update-state.json`; o log detalhado em
 
 ### Publicar uma release
 
-1. Defina `VERSION` (por exemplo, `1.0.12`), compile, gere o pacote e o instalador.
-2. Crie uma release estável no GitHub com a tag `v1.0.12` e anexe
-   `GrapeSetup-1.0.12.exe`.
-3. O workflow `.github\workflows\publish-update.yml` roda em `release: published` (ou
-   `workflow_dispatch` com `tag`), baixa o instalador anexado, gera `latest.json` e
-   `latest.json.sig` e os anexa à release.
+1. Defina `VERSION` (por exemplo, `1.0.12`), compile, gere o pacote e o instalador. O
+   instalador já cria `dist\release-<versão>\latest.json` e `latest.json.sig`.
+2. Crie uma release estável no GitHub com a tag correspondente e anexe o instalador, o
+   manifesto e a assinatura. Tags com patch zero podem ser curtas: `VERSION=1.1.0` usa
+   `v1.1`; versões com patch usam `v1.0.12`.
+3. O workflow `.github\workflows\publish-update.yml` também roda em `release: published`
+   (ou `workflow_dispatch` com `tag`), baixa o instalador anexado, gera `latest.json` e
+   `latest.json.sig` e os anexa à release. Isso permite publicar apenas o instalador e
+   deixar o CI criar o manifesto.
 4. O segredo `UPDATE_SIGNING_KEY_BASE64` deve conter a chave privada RSA em XML, em
    base64. A chave privada não pode ser commitada. A chave pública correspondente está em
    `build\update-public-key.xml` e embutida no launcher/updater.
@@ -358,9 +370,9 @@ Os caminhos mais importantes:
 ```text
 build\build.ps1              compila o shell e o atualizador
 build\package.ps1            gera dist\Grape
-build\installer.ps1          gera dist\GrapeSetup-<versão>.exe
+build\installer.ps1          gera o instalador e o manifesto assinado da release
 build\pack-single.ps1        gera dist\Grape.exe
-build\release.ps1            assina latest.json e latest.json.sig
+build\release.ps1            helper: assina latest.json e latest.json.sig
 build\shared\UpdateProtocol.cs protocolo, chave pública, manifesto e estado
 build\launcher\Updates.cs    consulta, download, cache e lançamento do updater
 build\launcher\UpdateToast.cs notificação de progresso/pronto/falha

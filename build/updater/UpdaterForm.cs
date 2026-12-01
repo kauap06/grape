@@ -167,8 +167,11 @@ namespace Grape.Updater
             _logs.Visible = true;
             _close.Text = result != null && result.Outcome == UpdaterOutcome.RecoveryFailed ? "Fechar" : "Abrir o Grape";
             _logs.Text = "Abrir registros";
-            _autoClose.Interval = result != null && result.Outcome == UpdaterOutcome.Recovered ? 9000 : 0;
-            if (_autoClose.Interval > 0) _autoClose.Start();
+            if (result != null && result.Outcome == UpdaterOutcome.Recovered)
+            {
+                _autoClose.Interval = 9000;
+                _autoClose.Start();
+            }
         }
 
         private void OpenLogs()

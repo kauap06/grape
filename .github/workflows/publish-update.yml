@@ -40,10 +40,13 @@ jobs:
         run: |
           $ErrorActionPreference = 'Stop'
           $tag = $env:RELEASE_TAG
-          if ($tag -notmatch '^v\d+\.\d+\.\d+$') { throw "Tag não é uma versão estável: $tag" }
-          $version = $tag.Substring(1)
-          $versionFile = (Get-Content -LiteralPath VERSION -Raw).Trim()
-          if ($versionFile -ne $version) { throw "VERSION ($versionFile) não confere com a tag ($version)" }
+          if ($tag -notmatch '^v\d+(\.\d+){1,2}$') { throw "Tag não é uma versão estável: $tag" }
+          $version = (Get-Content -LiteralPath VERSION -Raw).Trim()
+          if ($version -notmatch '^\d+\.\d+\.\d+$') { throw "VERSION inválida: $version" }
+          $shortTag = "v" + ($version -replace '\.0$', '')
+          if ($tag -ne "v$version" -and $tag -ne $shortTag) {
+            throw "A tag $tag não corresponde à VERSION $version (use v$version ou $shortTag)."
+          }
           $assetName = "GrapeSetup-$version.exe"
           $release = Invoke-RestMethod -Uri "https://api.github.com/repos/${{ github.repository }}/releases/tags/$tag" -Headers @{
             Authorization = "Bearer $env:GH_TOKEN"

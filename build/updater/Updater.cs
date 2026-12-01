@@ -85,6 +85,7 @@ namespace Grape.Updater
         {
             "data",
             "logs",
+            "portable\\php\\opcache", // cache regenerável; caminhos internos podem exceder o limite do Windows
             "portable\\mariadb\\data",
             "config\\local.php",
             ".backup-complete"

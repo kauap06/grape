@@ -20,8 +20,17 @@ if ([string]::IsNullOrWhiteSpace($Version)) {
     $Version = (Get-Content -LiteralPath $versionPath -Raw).Trim()
 }
 if ($Version -notmatch '^\d+\.\d+\.\d+$') { throw "Versão inválida: $Version" }
-if ([string]::IsNullOrWhiteSpace($Tag)) { $Tag = "v$Version" }
-if ($Tag -notmatch '^v\d+\.\d+\.\d+$') { throw "Tag inválida: $Tag" }
+if ([string]::IsNullOrWhiteSpace($Tag)) {
+    # A versão 1.1.0 usa a tag curta v1.1; versões com patch usam a tag completa.
+    if ($Version -match '^(\d+\.\d+)\.0$') { $Tag = "v$($Matches[1])" }
+    else { $Tag = "v$Version" }
+}
+$Tag = $Tag.Trim()
+if ($Tag -notmatch '^v\d+(\.\d+){1,2}$') { throw "Tag inválida: $Tag" }
+$shortTag = "v" + ($Version -replace '\.0$', '')
+if ($Tag -ne "v$Version" -and $Tag -ne $shortTag) {
+    throw "A tag $Tag não corresponde à versão $Version (use v$Version ou $shortTag)."
+}
 $asset = "GrapeSetup-$Version.exe"
 if ((Split-Path -Leaf $installerPath) -ne $asset) { throw "O instalador deve se chamar $asset (recebido: $(Split-Path -Leaf $installerPath))" }
 
