@@ -7,7 +7,7 @@
 #define MyAppId "{{5B4C7C2E-6F5D-4B8A-9E1A-2D7F3C6B9A10}}"
 
 #ifndef MyAppVersion
-  #define MyAppVersion "1.3.1"
+  #define MyAppVersion "1.4.0"
 #endif
 #ifndef PayloadDir
   #define PayloadDir "..\..\dist\Grape"

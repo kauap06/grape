@@ -79,6 +79,8 @@ function cacheElements() {
   elements.customAvatarBtn = document.getElementById('custom-avatar-btn');
   elements.saveProfileBtn = document.getElementById('save-profile-btn');
   elements.resetDataBtn = document.getElementById('reset-data-btn');
+  elements.removeAvatarBtn = document.getElementById('remove-avatar-btn');
+  elements.avatarBtnLabel = document.getElementById('avatar-btn-label');
   
   // Preference checkboxes
   elements.autoMute = document.getElementById('auto-mute');
@@ -96,6 +98,17 @@ function cacheElements() {
   elements.roomsEmptyDetail = document.getElementById('rooms-empty-detail');
   elements.discoveryStatus = document.getElementById('discovery-status');
   elements.discoveryStatusText = document.getElementById('discovery-status-text');
+  elements.refreshRoomsBtn = document.getElementById('refresh-rooms-btn');
+  elements.networkLine = document.getElementById('network-line');
+  elements.networkLineText = document.getElementById('network-line-text');
+
+  // Ajustes rapidos (coluna direita) e atalho "Todas as configuracoes"
+  elements.settingsBtnQuick = document.getElementById('settings-btn-quick');
+  elements.quickTiles = Array.from(document.querySelectorAll('.quick-tile'));
+  elements.quickVideoValue = document.getElementById('quick-video-value');
+  elements.quickAudioValue = document.getElementById('quick-audio-value');
+  elements.quickScreenValue = document.getElementById('quick-screen-value');
+  elements.quickInterfaceValue = document.getElementById('quick-interface-value');
   
   // Settings
   elements.settingsBtn = document.getElementById('settings-btn');
@@ -140,14 +153,22 @@ function setupEventListeners() {
   elements.saveProfileBtn.addEventListener('click', saveProfile);
   elements.resetDataBtn?.addEventListener('click', resetUserData);
   elements.customAvatarBtn.addEventListener('click', () => elements.avatarUpload.click());
+  elements.avatarPreview.addEventListener('click', () => elements.avatarUpload.click());
   elements.avatarUpload.addEventListener('change', handleAvatarUpload);
+  elements.removeAvatarBtn?.addEventListener('click', removeAvatar);
   
   // Preferences
-  elements.autoMute.addEventListener('change', () => savePreference('autoMute', elements.autoMute.checked));
+  elements.autoMute.addEventListener('change', () => {
+    savePreference('autoMute', elements.autoMute.checked);
+    renderQuickSettings();
+  });
 
   // Modo compacto: aplica/reverte o preset das opções de interface
   if (elements.compactMode) {
-    elements.compactMode.addEventListener('change', () => applyCompactMode(elements.compactMode.checked));
+    elements.compactMode.addEventListener('change', () => {
+      applyCompactMode(elements.compactMode.checked);
+      renderQuickSettings();
+    });
   }
   
   // Room actions
@@ -168,9 +189,21 @@ function setupEventListeners() {
   }
   
   // Settings modal
-  elements.settingsBtn.addEventListener('click', () => {
+  const openSettings = () => {
     Modal.open('settings-modal');
     refreshCaStatus();
+  };
+  elements.settingsBtn.addEventListener('click', openSettings);
+  elements.settingsBtnQuick?.addEventListener('click', openSettings);
+
+  // Atualizar salas da rede: pede a lista na hora, sem esperar o intervalo de 2,5 s
+  elements.refreshRoomsBtn?.addEventListener('click', () => {
+    refreshDiscovery({ manual: true });
+  });
+
+  // Ajustes rapidos: cada cartao leva ao controle que ele resume
+  elements.quickTiles.forEach((tile) => {
+    tile.addEventListener('click', () => openSetting(tile.dataset.setting));
   });
   elements.soundsBtn?.addEventListener('click', () => {
     renderSoundSettings();
@@ -199,6 +232,64 @@ function setupEventListeners() {
     if (button && !button.disabled) joinDiscoveredRoom(button.dataset.roomCode);
   });
 }
+
+// Abre Configuracoes ja posicionado no bloco do cartao tocado.
+function openSetting(kind) {
+  if (kind === 'interface') {
+    const next = !elements.compactMode.checked;
+    elements.compactMode.checked = next;
+    applyCompactMode(next);
+    renderQuickSettings();
+    Toast.success(next ? 'Modo compacto ativado' : 'Modo normal ativado');
+    return;
+  }
+
+  if (kind === 'audio' && !elements.micSelect?.options.length) {
+    Toast.warning('Nenhum microfone encontrado');
+    return;
+  }
+
+  if (kind === 'screen' && !hasScreenShare()) {
+    Toast.warning('Compartilhar tela exige HTTPS e um navegador compatível');
+    return;
+  }
+
+  Modal.open('settings-modal');
+  refreshCaStatus();
+  const target = kind === 'video' ? elements.videoQuality : elements.micSelect;
+  window.setTimeout(() => target?.focus({ preventScroll: false }), 60);
+}
+
+function hasScreenShare() {
+  return !!(navigator.mediaDevices && typeof navigator.mediaDevices.getDisplayMedia === 'function');
+}
+
+// Resumo dos ajustes rapidos: cada cartao mostra o valor que vale agora.
+function renderQuickSettings() {
+  if (!elements.quickVideoValue) return;
+
+  const ui = Storage.get('uiPreferences', {});
+  const quality = ui.videoQuality || 'auto';
+  const bitrate = Number(ui.maxBitrate) || 2500;
+  const bitrateLabel = (bitrate / 1000).toFixed(bitrate % 1000 === 0 ? 0 : 1) + ' Mbps';
+  elements.quickVideoValue.textContent = quality === 'auto'
+    ? 'Automático · ' + bitrateLabel
+    : quality + ' · ' + bitrateLabel;
+  elements.quickVideoValue.title = 'Resolução e taxa de bits salvas para as próximas chamadas';
+
+  const autoMute = !!elements.autoMute?.checked;
+  elements.quickAudioValue.textContent = autoMute
+    ? 'Entra com microfone desligado'
+    : 'Entra com microfone ligado';
+
+  elements.quickScreenValue.textContent = hasScreenShare()
+    ? 'Disponível na sala'
+    : 'Indisponível neste navegador';
+
+  const compact = !!elements.compactMode?.checked;
+  elements.quickInterfaceValue.textContent = compact ? 'Modo compacto' : 'Modo normal';
+}
+
 
 function debounce(fn, delay) {
   let timeoutId;
@@ -240,6 +331,7 @@ function loadPreferences() {
 
   // Update avatar preview
   updateAvatarPreview();
+  renderQuickSettings();
 }
 
 function enforceDisplayNameLimit() {
@@ -335,6 +427,13 @@ function normalizeStoredAvatar(value) {
 function updateAvatarPreview() {
   // Sem foto: mostra as iniciais sobre a cor padrão. Com foto: mostra a imagem.
   const normalized = normalizeStoredAvatar(state.avatar);
+  const hasPhoto = !!(normalized && normalized.type === 'custom' && normalized.data);
+  if (elements.avatarBtnLabel) elements.avatarBtnLabel.textContent = hasPhoto ? 'Trocar foto' : 'Escolher foto';
+  if (elements.removeAvatarBtn) elements.removeAvatarBtn.hidden = !hasPhoto;
+  if (elements.avatarPreview) {
+    elements.avatarPreview.setAttribute('title', hasPhoto ? 'Trocar foto' : 'Adicionar foto');
+    elements.avatarPreview.dataset.hasPhoto = hasPhoto ? 'true' : 'false';
+  }
   const avatar = (normalized && normalized.type === 'custom' && normalized.data)
     ? normalized
     : state.availableAvatars[0];
@@ -396,6 +495,22 @@ function handleAvatarUpload(e) {
     if (revision === avatarUploadRevision) Toast.error('Não foi possível ler a imagem');
   };
   reader.readAsDataURL(file);
+}
+
+
+// Remover foto: volta para a inicial sem apagar o nome ou as preferencias.
+async function removeAvatar() {
+  if (!normalizeStoredAvatar(state.avatar)) return;
+  avatarUploadRevision++;
+  state.avatar = '';
+  updateAvatarPreview();
+  const stored = saveProfileToStorage();
+  const synced = await Storage.flush();
+  if (!stored || !synced) {
+    Toast.warning('Foto removida, mas a persistencia local ou online falhou');
+  } else {
+    Toast.success('Foto removida');
+  }
 }
 
 // ============================================
@@ -706,10 +821,13 @@ function startDiscovery() {
   });
 }
 
-async function refreshDiscovery() {
+async function refreshDiscovery(options = {}) {
   if (discovery.inFlight) return;
   discovery.inFlight = true;
   discovery.lastFetchAt = Date.now();
+  if (options.manual && elements.refreshRoomsBtn) {
+    elements.refreshRoomsBtn.setAttribute('aria-busy', 'true');
+  }
 
   try {
     const data = await API.get('/api/discovery/rooms.php');
@@ -751,6 +869,7 @@ async function refreshDiscovery() {
     }
   } finally {
     discovery.inFlight = false;
+    elements.refreshRoomsBtn?.removeAttribute('aria-busy');
   }
 }
 
@@ -816,6 +935,8 @@ function renderDiscovery() {
   setText(elements.roomsEmptyTitle, emptyTitle);
   setText(elements.roomsEmptyDetail, emptyDetail);
   if (elements.roomsEmpty) elements.roomsEmpty.hidden = online && count > 0;
+  if (elements.activeRooms) elements.activeRooms.classList.toggle('is-empty', !(online && count > 0));
+  renderNetworkLine(online);
 
   // O polling nao deve recriar a lista a cada 2,5 s: isso tiraria o foco do
   // teclado e faria leitores de tela repetirem as mesmas salas.
@@ -837,6 +958,26 @@ function renderDiscovery() {
 function setText(element, value) {
   if (element && element.textContent !== value) element.textContent = value;
 }
+
+// Linha de descoberta: mostra por onde o Grape esta procurando salas.
+function renderNetworkLine(online) {
+  if (!elements.networkLine || !elements.networkLineText) return;
+  const network = discovery.network;
+  const active = !!(online && network && network.host);
+  elements.networkLine.hidden = !active;
+  if (!active) return;
+
+  const parts = [];
+  if (network.label) parts.push(String(network.label));
+  if (network.host) parts.push(String(network.host));
+  const where = parts.join(' · ');
+  const text = where
+    ? 'Buscando na rede ' + where
+    : 'Buscando na rede local';
+  setText(elements.networkLineText, text);
+  elements.networkLineText.title = text;
+}
+
 
 function createRoomItem(room) {
   const item = document.createElement('div');
@@ -954,14 +1095,7 @@ async function createRoom() {
   const name = elements.roomName.value.trim() || 'Minha Sala';
   const maxParticipants = parseInt(elements.maxParticipants.value) || 8;
   
-  elements.createRoomBtn.disabled = true;
-  elements.createRoomBtn.innerHTML = `
-    <svg class="spinner" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="animation: spin 1s linear infinite;">
-      <circle cx="12" cy="12" r="10" stroke-opacity="0.25"/>
-      <path d="M12 2a10 10 0 0 1 10 10" stroke-linecap="round"/>
-    </svg>
-    Criando...
-  `;
+  setButtonBusy(elements.createRoomBtn, 'Criando...');
   
   try {
     const response = await API.post('/api/rooms/create.php', {
@@ -983,9 +1117,35 @@ async function createRoom() {
     Logger.error('Create room failed:', e);
     Toast.error(e.message || 'Não foi possível criar a sala');
   } finally {
-    elements.createRoomBtn.disabled = false;
-    elements.createRoomBtn.textContent = 'Criar sala';
+    setButtonBusy(elements.createRoomBtn, null);
   }
+}
+
+// Botoes com icone: o estado de carregamento troca so o rotulo, para o
+// SVG continuar no lugar quando o texto original precisa voltar.
+const buttonOriginals = new WeakMap();
+
+function setButtonBusy(button, label) {
+  if (!button) return;
+  if (label === null) {
+    const original = buttonOriginals.get(button);
+    buttonOriginals.delete(button);
+    button.disabled = false;
+    if (original) button.innerHTML = original;
+    return;
+  }
+  if (!buttonOriginals.has(button)) buttonOriginals.set(button, button.innerHTML);
+  button.disabled = true;
+  button.innerHTML = '';
+  const spinner = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+  spinner.setAttribute('class', 'spinner');
+  spinner.setAttribute('viewBox', '0 0 24 24');
+  spinner.setAttribute('fill', 'none');
+  spinner.setAttribute('stroke', 'currentColor');
+  spinner.setAttribute('stroke-width', '2');
+  spinner.style.animation = 'spin 1s linear infinite';
+  spinner.innerHTML = '<circle cx="12" cy="12" r="10" stroke-opacity="0.25"/><path d="M12 2a10 10 0 0 1 10 10" stroke-linecap="round"/>';
+  button.append(spinner, document.createTextNode(label));
 }
 
 /**
@@ -1118,14 +1278,7 @@ async function joinRoom() {
     return;
   }
   
-  elements.joinRoomBtn.disabled = true;
-  elements.joinRoomBtn.innerHTML = `
-    <svg class="spinner" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="animation: spin 1s linear infinite;">
-      <circle cx="12" cy="12" r="10" stroke-opacity="0.25"/>
-      <path d="M12 2a10 10 0 0 1 10 10" stroke-linecap="round"/>
-    </svg>
-    Entrando...
-  `;
+  setButtonBusy(elements.joinRoomBtn, 'Entrando...');
   
   try {
     // Sempre envia a foto como data URL (o mesmo formato que o servidor e a
@@ -1151,8 +1304,7 @@ async function joinRoom() {
     const message = e.message || 'Não foi possível entrar na sala';
     Toast.error(message);
   } finally {
-    elements.joinRoomBtn.disabled = false;
-    elements.joinRoomBtn.textContent = 'Entrar';
+    setButtonBusy(elements.joinRoomBtn, null);
   }
 }
 
