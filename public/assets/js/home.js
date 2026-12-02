@@ -215,7 +215,7 @@ function loadPreferences() {
   // Load from localStorage
   const saved = Storage.get('profile', {});
   state.displayName = clampDisplayName(saved.displayName || '');
-  state.avatar = saved.avatar || '';
+  state.avatar = normalizeStoredAvatar(saved.avatar);
   state.preferences = { ...state.preferences, ...saved.preferences };
   // Nova regra: câmera desligada por padrão. Zera o valor antigo (true) uma única vez.
   if (!saved.cameraOffDefaultApplied) {
@@ -315,10 +315,28 @@ function saveProfileToStorage() {
   });
 }
 
+// Aceita o formato atual ({type,data}), o formato antigo (data URL crua) e
+// JSON salvo por engano. Sem isso, uma foto válida podia voltar do storage e
+// ser tratada como se não existisse, exibindo só a inicial.
+function normalizeStoredAvatar(value) {
+  if (!value) return '';
+  if (typeof value === 'string') {
+    if (value.startsWith('data:image/')) return { type: 'custom', data: value };
+    try {
+      const parsed = JSON.parse(value);
+      if (parsed && typeof parsed === 'object') return normalizeStoredAvatar(parsed);
+    } catch { /* não era JSON */ }
+    return '';
+  }
+  if (value.type === 'custom' && value.data) return value;
+  return value;
+}
+
 function updateAvatarPreview() {
   // Sem foto: mostra as iniciais sobre a cor padrão. Com foto: mostra a imagem.
-  const avatar = (state.avatar && typeof state.avatar === 'object' && state.avatar.type === 'custom' && state.avatar.data)
-    ? state.avatar
+  const normalized = normalizeStoredAvatar(state.avatar);
+  const avatar = (normalized && normalized.type === 'custom' && normalized.data)
+    ? normalized
     : state.availableAvatars[0];
 
   if (avatar.type === 'custom' && avatar.data) {
@@ -328,7 +346,13 @@ function updateAvatarPreview() {
   } else {
     elements.avatarPreview.style.background = avatar.color;
     elements.avatarPreview.innerHTML = '';
-    elements.avatarInitials.textContent = state.displayName ? state.displayName[0].toUpperCase() : '?';
+    // A prévia é limpa ao remover uma foto; recria a inicial em vez de
+    // atualizar uma referência que já saiu do DOM.
+    const initials = document.createElement('span');
+    initials.id = 'avatar-initials';
+    initials.textContent = state.displayName ? state.displayName[0].toUpperCase() : '?';
+    elements.avatarPreview.appendChild(initials);
+    elements.avatarInitials = initials;
   }
 }
 
@@ -742,7 +766,7 @@ function normalizeDiscoveredRoom(raw, network) {
   const name = String(raw.name || '').replace(/[\u0000-\u001f\u007f]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 100);
 
   if (!decoded || decoded.host !== host || decoded.port !== port) return null;
-  if (!RoomCode.isShareableIpv4(decoded.host) || decoded.host === String(network.host || '')) return null;
+  if (!RoomCode.isShareableIpv4(decoded.host)) return null;
   if (!Number.isInteger(id) || id <= 0) return null;
   if (!Number.isInteger(maxParticipants) || maxParticipants < 2 || maxParticipants > 10) return null;
   if (!Number.isInteger(participants) || participants < 0 || participants > maxParticipants) return null;
@@ -1104,10 +1128,14 @@ async function joinRoom() {
   `;
   
   try {
+    // Sempre envia a foto como data URL (o mesmo formato que o servidor e a
+    // sala entendem). O JSON do avatar era gravado como texto e podia chegar
+    // ao participante sem a imagem, principalmente depois de sair e voltar.
+    const avatarPayload = await avatarForInvitation();
     const response = await API.post('/api/rooms/join.php', {
       invite_code: inviteCode,
       display_name: displayName,
-      avatar_data: typeof state.avatar === 'string' ? state.avatar : (state.avatar ? JSON.stringify(state.avatar) : null)
+      avatar_data: avatarPayload || null
     });
     
     if (response.success) {

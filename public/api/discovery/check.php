@@ -1,7 +1,7 @@
 <?php
 /**
  * Grape - confere se uma sala descoberta ainda esta acessivel.
- * POST /api/discovery/check.php  { code }
+ * POST /api/discovery/check.php { code }
  *
  * A consulta e feita pelo PHP local, que ja esta no mesmo contexto de rede do
  * daemon. O navegador nao precisa de CORS nem de abrir a rede para a pagina.
@@ -12,6 +12,7 @@ declare(strict_types=1);
 require_once __DIR__ . '/../../../vendor/autoload.php';
 
 use GamingCalls\Config\Config;
+use GamingCalls\Models\Room;
 use GamingCalls\Session\SessionManager;
 use GamingCalls\Support\DiscoveryProtocol;
 use GamingCalls\Support\RoomCode;
@@ -51,6 +52,34 @@ if (!$decoded || !RoomCode::isShareableIpv4($decoded['host'])) {
 
 $state = DiscoveryProtocol::readState();
 $network = $state['network'];
+$ownHost = (string) ($network['host'] ?? '');
+$isLocalRoom = $ownHost !== '' && $decoded['host'] === $ownHost;
+$localRoom = Room::findByInviteCode($code);
+
+if ($isLocalRoom || $localRoom !== null) {
+    /*
+     * Sala local: o daemon não devolve as próprias salas no state,
+     * então a confirmação vem do banco. Não chamamos HTTPS para nós mesmos:
+     * em algumas máquinas o IP do Radmin não aceita conexão local e o check
+     * falhava mesmo com a sala ativa.
+     */
+       if ($localRoom === null) {
+        echo json_encode(['success' => true, 'available' => true, 'roomFound' => false, 'message' => 'A sala foi encerrada']);
+        exit;
+    }
+
+    $localData = $localRoom->toArray();
+    echo json_encode([
+        'success' => true,
+        'available' => true,
+        'roomFound' => true,
+        'canJoin' => $localRoom->canJoin(),
+        'participants' => (int) ($localData['participant_count'] ?? 0),
+        'maxParticipants' => (int) ($localData['max_participants'] ?? 0),
+    ], JSON_UNESCAPED_UNICODE);
+    exit;
+}
+
 if (($network['state'] ?? '') !== 'available') {
     http_response_code(409);
     echo json_encode(['success' => false, 'error' => 'Descoberta indisponível nesta rede']);
@@ -64,7 +93,7 @@ foreach ($state['rooms'] as $room) {
         break;
     }
 }
-if ($known === null || $decoded['host'] === (string) ($network['host'] ?? '')) {
+if ($known === null) {
     http_response_code(404);
     echo json_encode(['success' => false, 'error' => 'Sala não encontrada na rede']);
     exit;

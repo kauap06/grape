@@ -252,7 +252,12 @@ while (true) {
         }
 
         if ($payload !== '') {
-            $targets = [$network['broadcast'] => true];
+            $targets = [
+                $network['broadcast'] => true,
+                // Alguns adaptadores (principalmente VPN) entregam o broadcast
+                // limitado mesmo quando o direcionado é descartado.
+                '255.255.255.255' => true,
+            ];
             foreach ($knownPeers as $peer => $seenAt) {
                 if ($peer !== $network['host']
                     && NetworkInterfaceDetector::sameSubnet($peer, $network['host'], $network['prefix'])

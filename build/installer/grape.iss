@@ -7,7 +7,7 @@
 #define MyAppId "{{5B4C7C2E-6F5D-4B8A-9E1A-2D7F3C6B9A10}}"
 
 #ifndef MyAppVersion
-  #define MyAppVersion "1.2.0"
+  #define MyAppVersion "1.3.0"
 #endif
 #ifndef PayloadDir
   #define PayloadDir "..\..\dist\Grape"
@@ -40,7 +40,7 @@ UsePreviousAppDir=yes
 UsePreviousGroup=yes
 UsePreviousTasks=yes
 AllowNoIcons=yes
-PrivilegesRequired=lowest
+PrivilegesRequired=admin
 ArchitecturesAllowed=x64compatible
 ArchitecturesInstallIn64BitMode=x64compatible
 MinVersion=10.0
@@ -108,10 +108,24 @@ Name: "{autodesktop}\{#MyAppName}"; Filename: "{app}\{#MyAppExeName}"; WorkingDi
 Filename: "{app}\{#MyAppExeName}"; Description: "Abrir o Grape"; WorkingDir: "{app}"; Flags: nowait postinstall skipifsilent
 
 [Code]
+procedure ConfigureFirewall;
+var
+  ResultCode: Integer;
+begin
+  { As regras antigas sao recriadas para nao acumular duplicatas. }
+  Exec(ExpandConstant('{sys}\netsh.exe'), 'advfirewall firewall delete rule name="Grape TCP 8443"', '', SW_HIDE, ewWaitUntilTerminated, ResultCode);
+  Exec(ExpandConstant('{sys}\netsh.exe'), 'advfirewall firewall add rule name="Grape TCP 8443" dir=in action=allow protocol=TCP localport=8443 profile=any enable=yes', '', SW_HIDE, ewWaitUntilTerminated, ResultCode);
+  Exec(ExpandConstant('{sys}\netsh.exe'), 'advfirewall firewall delete rule name="Grape discovery UDP 45873"', '', SW_HIDE, ewWaitUntilTerminated, ResultCode);
+  Exec(ExpandConstant('{sys}\netsh.exe'), 'advfirewall firewall add rule name="Grape discovery UDP 45873" dir=in action=allow protocol=UDP localport=45873 profile=any enable=yes', '', SW_HIDE, ewWaitUntilTerminated, ResultCode);
+end;
+
 procedure CurStepChanged(CurStep: TSetupStep);
 begin
   if CurStep = ssPostInstall then
+  begin
+    ConfigureFirewall;
     SaveStringToFile(ExpandConstant('{app}\.payload-version'), '{#MyAppVersion}' + #13#10, False);
+  end;
 end;
 
 function PrepareToInstall(var NeedsRestart: Boolean): String;

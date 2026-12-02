@@ -151,6 +151,20 @@ class Participant
         return array_map(fn($row) => new self($row), $rows);
     }
 
+    /**
+     * Fecha participantes que ficaram marcados como ativos por um processo
+     * anterior. O estado de presença pertence ao servidor WebSocket em memória;
+     * ao iniciar uma nova instância nenhuma conexão antiga existe, então esses
+     * registros viram fantasmas na lista e no contador da sala.
+     */
+    public static function deactivateAllActive(): int
+    {
+        $db = Database::getInstance();
+        $stmt = $db->prepare("UPDATE `room_participants` SET `is_active` = 0, `left_at` = NOW() WHERE `is_active` = 1");
+        $stmt->execute();
+        return $stmt->rowCount();
+    }
+
     public function update(array $data): bool
     {
         $allowed = ['display_name', 'avatar_data', 'metadata', 'is_active', 'left_at'];

@@ -209,26 +209,38 @@ class Room
     }
 
     /**
-     * Salas ativas e destravadas anunciadas por este host. O contador vem na
+     * Salas ativas e destravadas que este host pode anunciar. O contador vem na
      * mesma consulta para o daemon nao fazer N+1 a cada anuncio.
+     *
+     * Passar '' desliga o filtro de IP: a API local usa isso para listar todas
+     * as salas deste banco, inclusive quando o IP gravado veio de outra
+     * interface ou de uma versao anterior. Salas vazias antigas (host que caiu
+     * antes de entrar) ficam de fora; as recem-criadas continuam visiveis pelo
+     * tempo necessario para o host abrir a sala.
      *
      * @return array<int,array<string,mixed>>
      */
     public static function findDiscoverableByHost(string $hostAddress): array
     {
         $db = Database::getInstance();
-        $stmt = $db->prepare(
-            "SELECT r.*,
-                    (SELECT COUNT(*) FROM `room_participants` p
-                      WHERE p.`room_id` = r.`id` AND p.`is_active` = 1) AS active_participants
-               FROM `rooms` r
-              WHERE r.`is_active` = 1
-                AND r.`is_locked` = 0
-                AND r.`host_address` = ?
-                AND (r.`expires_at` IS NULL OR r.`expires_at` > NOW())
-              ORDER BY r.`created_at` ASC"
-        );
-        $stmt->execute([$hostAddress]);
+        $sql = "SELECT r.*,
+                       (SELECT COUNT(*) FROM `room_participants` p
+                         WHERE p.`room_id` = r.`id` AND p.`is_active` = 1) AS active_participants
+                  FROM `rooms` r
+                 WHERE r.`is_active` = 1
+                   AND r.`is_locked` = 0
+                   AND (r.`expires_at` IS NULL OR r.`expires_at` > NOW())";
+        $params = [];
+        if ($hostAddress !== '') {
+            $sql .= " AND r.`host_address` = ?";
+            $params[] = $hostAddress;
+        }
+        $sql .= " HAVING active_participants > 0
+                       OR r.`created_at` > DATE_SUB(NOW(), INTERVAL 45 SECOND)
+                  ORDER BY r.`created_at` ASC";
+
+        $stmt = $db->prepare($sql);
+        $stmt->execute($params);
         return $stmt->fetchAll();
     }
 

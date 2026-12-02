@@ -436,7 +436,7 @@ $prefsJson = json_encode(
         <div class="toast-container" id="toast-container"></div>
     </div>
 
-    <div class="build-signature" aria-label="Build <?= htmlspecialchars((string) Config::get('app.version', '1.2.0')) ?>">build <?= htmlspecialchars((string) Config::get('app.version', '1.2.0')) ?></div>
+    <div class="build-signature" aria-label="Build <?= htmlspecialchars((string) Config::get('app.version', '1.3.0')) ?>">build <?= htmlspecialchars((string) Config::get('app.version', '1.3.0')) ?></div>
 
     <script nonce="<?= $cspNonce ?>">
         window.APP_CONFIG = {

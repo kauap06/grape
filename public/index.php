@@ -384,6 +384,6 @@ $prefsJson = json_encode(
         </script>
         <script type="module" src="<?= Url::asset('assets/js/home.js') ?>"></script>
     </div>
-    <div class="build-signature" aria-label="Build <?= htmlspecialchars((string) Config::get('app.version', '1.2.0')) ?>">build <?= htmlspecialchars((string) Config::get('app.version', '1.2.0')) ?></div>
+    <div class="build-signature" aria-label="Build <?= htmlspecialchars((string) Config::get('app.version', '1.3.0')) ?>">build <?= htmlspecialchars((string) Config::get('app.version', '1.3.0')) ?></div>
 </body>
 </html>

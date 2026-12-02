@@ -18,6 +18,7 @@ use GamingCalls\Config\Config;
 use GamingCalls\Server\SignalingServer;
 use GamingCalls\Server\OriginCheckMiddleware;
 use GamingCalls\Database\Database;
+use GamingCalls\Models\Participant;
 
 // Envia os error_log() para um arquivo que sempre existe (o php.ini do XAMPP aponta para uma pasta inexistente)
 @mkdir(__DIR__ . '/../logs', 0777, true);
@@ -36,6 +37,18 @@ $wsPort = Config::get('websocket.port', 8182);
 
 // Create event loop
 $loop = Factory::create();
+
+// O processo anterior pode ter sido encerrado sem fechar as conexões. Como o
+// estado de presença vive na memória deste processo, limpa os fantasmas antes
+// de aceitar novas conexões (avatares e metadados são preservados).
+try {
+    $stale = Participant::deactivateAllActive();
+    if ($stale > 0) {
+        echo "Participantes antigos desativados: {$stale}\n";
+    }
+} catch (\Throwable $e) {
+    error_log('Falha ao limpar participantes antigos: ' . $e->getMessage());
+}
 
 // Create WebSocket server
 $signalingServer = new SignalingServer($loop);
