@@ -36,7 +36,7 @@ bin/start-host.bat     # Windows (starts both HTTP on 8181 and WebSocket on 8182
 | 1.3 | Select avatar | Avatar preview updates |
 | 1.4 | Upload custom avatar | Custom image shown in preview |
 | 1.5 | Toggle preferences | Settings saved to localStorage |
-| 1.6 | Click "Settings" button | Modal opens with device selectors |
+| 1.6 | Click "Configurações" in the sidebar | Settings page opens inside the main window with device selectors |
 | 1.7 | Select camera/mic/speaker | Devices populate correctly |
 | 1.8 | Click "Test Devices" | Media permission requested, test passes |
 

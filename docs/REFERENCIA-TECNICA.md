@@ -206,13 +206,13 @@ Medições na máquina de referência após os ajustes atuais:
 - Todos os sons são reproduzidos a 35% do volume e respeitam o silenciamento de notificações da sala.
 
 **Interface**
-- Modo compacto: redesign minimalista completo (superfícies planas, paleta neutra, sem vidro/gradientes) aplicado à página inicial e à sala pelo tema compartilhado; alterne no perfil da página inicial e nas configurações da sala.
+- Modo compacto: redesign minimalista completo (superfícies planas, paleta neutra, sem vidro/gradientes) aplicado à página inicial e à sala pelo tema compartilhado; alterne na página Configurações da tela inicial ou nas configurações da sala.
 - Câmera flutuante sobre um compartilhamento de tela: redimensionável pelos quatro cantos mantendo 16:9 (150–640 px, persistido), alças visíveis apenas ao passar o mouse e botão de fechar de volta ao canto.
 - A rolagem dos modais foi movida para o corpo, para que a barra de rolagem nunca corte os cantos arredondados.
 
 **Dados e preferências**
 - As preferências agora persistem no servidor por navegador (cookie `grape_pref` + tabela `user_preferences`), com localStorage primeiro; a paleta de cores do avatar foi removida (padrão sólido).
-- "Apagar meus dados" (botão vermelho no modal de configurações) apaga preferências, salas criadas, sessões **e sons de notificação personalizados**, voltando ao estado inicial; o `bin\reset-user-data.bat` apaga os dados do lado do servidor.
+- "Apagar meus dados" (botão vermelho na página Configurações) apaga preferências, salas criadas, sessões **e sons de notificação personalizados**, voltando ao estado inicial; o `bin\reset-user-data.bat` apaga os dados do lado do servidor.
 - As sessões PHP foram movidas para `data/sessions`, para que o reset possa apagá-las sem tocar na pasta temporária do sistema.
 - Limite de foto aumentado para 5 MB, com timeout de decodificação de 15 s; as fotos continuam sendo reduzidas para JPEG de 256 px antes do armazenamento.
 - A abertura da câmera agora valida o id do dispositivo salvo e recorre a alternativas (720p → 480p → qualquer câmera), com mensagens de erro em PT-BR.

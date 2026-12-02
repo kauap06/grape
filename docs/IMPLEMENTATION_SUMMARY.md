@@ -162,7 +162,7 @@ A complete web application for voice calls, video calls, and live screen sharing
 - [x] Responsive (1366x768, 1920x1080, mobile)
 - [x] Participant sidebar
 - [x] Chat sidebar
-- [x] Settings modal
+- [x] Settings page (in-window navigation)
 - [x] Toast notifications
 - [x] Keyboard shortcuts (M, V, S, F, Esc)
 - [x] Fullscreen support

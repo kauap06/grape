@@ -2,7 +2,7 @@
  * Gaming Calls Platform - Home Page Logic
  */
 
-import { Logger, Toast, Modal, Storage, API, Devices, Utils, SoundStore, RoomCode } from './utils.js?v=20261130';
+import { Logger, Toast, Storage, API, Devices, Utils, SoundStore, RoomCode } from './utils.js?v=20261130';
 
 const MAX_DISPLAY_NAME = 20;
 
@@ -56,11 +56,12 @@ document.addEventListener('DOMContentLoaded', async () => {
     new Promise(resolve => setTimeout(resolve, 1500))
   ]);
   setupEventListeners();
-  updateAvatarPreview();
-  await loadDevices();
+ updateAvatarPreview();
+ await loadDevices();
+ renderQuickSettings();
 
-  Modal.init();
-  startDiscovery();
+ navigateTo(viewFromHash());
+ startDiscovery();
 
   // Link de convite inválido: o room.php redireciona para cá com o aviso.
   if (new URLSearchParams(window.location.search).get('error') === 'invalid_room') {
@@ -96,32 +97,24 @@ function cacheElements() {
   elements.roomsEmpty = document.getElementById('rooms-empty');
   elements.roomsEmptyTitle = document.getElementById('rooms-empty-title');
   elements.roomsEmptyDetail = document.getElementById('rooms-empty-detail');
-  elements.discoveryStatus = document.getElementById('discovery-status');
-  elements.discoveryStatusText = document.getElementById('discovery-status-text');
+  elements.discoveryMeta = document.getElementById('discovery-meta');
+  elements.discoveryMetaText = document.getElementById('discovery-meta-text');
+  elements.discoveryCount = document.getElementById('discovery-count');
   elements.refreshRoomsBtn = document.getElementById('refresh-rooms-btn');
-  elements.networkLine = document.getElementById('network-line');
-  elements.networkLineText = document.getElementById('network-line-text');
 
   // Ajustes rapidos (coluna direita) e atalho "Todas as configuracoes"
   elements.settingsBtnQuick = document.getElementById('settings-btn-quick');
   elements.quickTiles = Array.from(document.querySelectorAll('.quick-tile'));
   elements.quickVideoValue = document.getElementById('quick-video-value');
   elements.quickAudioValue = document.getElementById('quick-audio-value');
-  elements.quickScreenValue = document.getElementById('quick-screen-value');
-  elements.quickInterfaceValue = document.getElementById('quick-interface-value');
+  elements.quickCameraValue = document.getElementById('quick-camera-value');
   
-  // Settings
-  elements.settingsBtn = document.getElementById('settings-btn');
-  elements.settingsModal = document.getElementById('settings-modal');
-  elements.settingsClose = document.getElementById('settings-close');
-  elements.settingsCancel = document.getElementById('settings-cancel');
-  elements.settingsSave = document.getElementById('settings-save');
-
+  // Navegacao entre as paginas do app
+  elements.workspace = document.querySelector('.workspace');
+  elements.views = Array.from(document.querySelectorAll('[data-view-panel]'));
+  elements.navButtons = Array.from(document.querySelectorAll('[data-nav]'));
+  
   // Sons personalizados
-  elements.soundsBtn = document.getElementById('sounds-btn');
-  elements.soundsModal = document.getElementById('sounds-modal');
-  elements.soundsClose = document.getElementById('sounds-close');
-  elements.soundsDone = document.getElementById('sounds-done');
   elements.soundSettingsList = document.getElementById('sound-settings-list');
   elements.cameraSelect = document.getElementById('camera-select');
   elements.micSelect = document.getElementById('mic-select');
@@ -147,7 +140,7 @@ function cacheElements() {
 }
 
 function setupEventListeners() {
-  // Profile form
+  // Perfil
   elements.displayName.addEventListener('input', enforceDisplayNameLimit);
   elements.displayName.addEventListener('input', debounce(saveDisplayName, 300));
   elements.saveProfileBtn.addEventListener('click', saveProfile);
@@ -156,75 +149,67 @@ function setupEventListeners() {
   elements.avatarPreview.addEventListener('click', () => elements.avatarUpload.click());
   elements.avatarUpload.addEventListener('change', handleAvatarUpload);
   elements.removeAvatarBtn?.addEventListener('click', removeAvatar);
-  
-  // Preferences
-  elements.autoMute.addEventListener('change', () => {
+
+  // Navegacao entre as quatro paginas
+  elements.navButtons.forEach((button) => {
+    button.addEventListener('click', () => navigateTo(button.dataset.nav));
+  });
+  window.addEventListener('hashchange', () => showView(viewFromHash()));
+
+  // Preferencias que valem para as proximas chamadas
+  elements.autoMute?.addEventListener('change', () => {
     savePreference('autoMute', elements.autoMute.checked);
-    renderQuickSettings();
+  });
+  elements.compactMode?.addEventListener('change', () => {
+    applyCompactMode(elements.compactMode.checked);
   });
 
-  // Modo compacto: aplica/reverte o preset das opções de interface
-  if (elements.compactMode) {
-    elements.compactMode.addEventListener('change', () => {
-      applyCompactMode(elements.compactMode.checked);
-      renderQuickSettings();
-    });
-  }
-  
-  // Room actions
+  // Salas
   elements.createRoomBtn.addEventListener('click', createRoom);
   elements.joinRoomBtn.addEventListener('click', joinRoom);
   elements.inviteCode.addEventListener('input', (e) => {
-    // O campo aceita código ou link completo. Não destruir a URL ao colar.
+    // O campo aceita codigo ou link completo. Nao destruir a URL ao colar.
     const value = e.target.value;
     if (value.includes('://') || value.includes('/') || value.includes('.') || value.includes(':')) return;
     e.target.value = value.toUpperCase().replace(/[^A-Z0-9]/g, '');
   });
 
-  // Link de convite (/?code=ABC123): já preenche o código da sala
+  // Link de convite (/?code=ABC123): ja preenche o codigo da sala
   const codeFromLink = new URLSearchParams(window.location.search).get('code');
   if (codeFromLink) {
     elements.inviteCode.value = codeFromLink.toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 12);
     elements.inviteCode.focus();
   }
-  
-  // Settings modal
-  const openSettings = () => {
-    Modal.open('settings-modal');
-    refreshCaStatus();
-  };
-  elements.settingsBtn.addEventListener('click', openSettings);
-  elements.settingsBtnQuick?.addEventListener('click', openSettings);
 
-  // Atualizar salas da rede: pede a lista na hora, sem esperar o intervalo de 2,5 s
   elements.refreshRoomsBtn?.addEventListener('click', () => {
     refreshDiscovery({ manual: true });
   });
 
-  // Ajustes rapidos: cada cartao leva ao controle que ele resume
+  // Ajustes rapidos: cada cartao abre Configuracoes no controle que resume
+  elements.settingsBtnQuick?.addEventListener('click', () => navigateTo('settings'));
   elements.quickTiles.forEach((tile) => {
     tile.addEventListener('click', () => openSetting(tile.dataset.setting));
   });
-  elements.soundsBtn?.addEventListener('click', () => {
-    renderSoundSettings();
-    Modal.open('sounds-modal');
+
+  // Dispositivos salvam ao trocar: sem botao de confirmar
+  [elements.cameraSelect, elements.micSelect, elements.speakerSelect].forEach((select) => {
+    select?.addEventListener('change', persistDevices);
   });
-  elements.soundsClose?.addEventListener('click', () => Modal.close('sounds-modal'));
-  elements.soundsDone?.addEventListener('click', () => Modal.close('sounds-modal'));
+  elements.videoQuality?.addEventListener('change', persistVideoPreferences);
+  elements.maxBitrate?.addEventListener('input', updateBitrateLabel);
+  elements.maxBitrate?.addEventListener('change', persistVideoPreferences);
+  elements.testMediaBtn?.addEventListener('click', testMediaDevices);
+  // Hotplug: atualiza a lista e os seletores sem recarregar a pagina.
+  Devices.subscribe(() => loadDevices());
+
+  // Sons
   elements.soundSettingsList?.addEventListener('click', handleSoundListClick);
   elements.soundSettingsList?.addEventListener('change', handleSoundInputChange);
+
+  // Certificado HTTPS
   elements.caCheckBtn?.addEventListener('click', refreshCaStatus);
-  elements.settingsClose.addEventListener('click', () => Modal.close('settings-modal'));
-  elements.settingsCancel.addEventListener('click', () => Modal.close('settings-modal'));
-  elements.settingsSave.addEventListener('click', saveSettings);
-  elements.testMediaBtn.addEventListener('click', testMediaDevices);
-  // Hotplug: atualiza a lista e os seletores sem recarregar a página.
-  Devices.subscribe(() => loadDevices());
-  elements.maxBitrate.addEventListener('input', (e) => {
-    elements.maxBitrateValue.textContent = `${e.target.value} kbps`;
-  });
-  
-  // Enter key handlers
+
+  // Enter
   elements.roomName.addEventListener('keydown', (e) => { if (e.key === 'Enter') createRoom(); });
   elements.inviteCode.addEventListener('keydown', (e) => { if (e.key === 'Enter') joinRoom(); });
   elements.roomsList.addEventListener('click', (e) => {
@@ -233,35 +218,65 @@ function setupEventListeners() {
   });
 }
 
+// ============================================
+// Navegacao
+// ============================================
+const ROUTES = { home: 'inicio', settings: 'configuracoes', sounds: 'sons', about: 'sobre' };
+const VIEW_TITLES = { home: 'Grape', settings: 'Configurações · Grape', sounds: 'Sons · Grape', about: 'Sobre · Grape' };
+
+function viewFromHash() {
+  const hash = window.location.hash.replace(/^#/, '');
+  const found = Object.keys(ROUTES).find((name) => ROUTES[name] === hash);
+  return found || 'home';
+}
+
+// Troca a pagina sem abrir janelas: a barra lateral continua visivel.
+function navigateTo(name) {
+  const safe = ROUTES[name] ? name : 'home';
+  const hash = '#' + ROUTES[safe];
+  if (window.location.hash !== hash) window.history.replaceState(null, '', hash);
+  showView(safe);
+}
+
+function showView(name) {
+  const safe = ROUTES[name] ? name : 'home';
+  elements.views.forEach((view) => {
+    view.hidden = view.dataset.viewPanel !== safe;
+  });
+  elements.navButtons.forEach((button) => {
+    const active = button.dataset.nav === safe;
+    button.classList.toggle('is-active', active);
+    if (active) button.setAttribute('aria-current', 'page');
+    else button.removeAttribute('aria-current');
+  });
+  document.body.dataset.view = safe;
+  document.title = VIEW_TITLES[safe];
+  if (elements.workspace) elements.workspace.scrollTop = 0;
+  if (safe === 'sounds') renderSoundSettings();
+  if (safe === 'settings') refreshCaStatus();
+}
+
 // Abre Configuracoes ja posicionado no bloco do cartao tocado.
 function openSetting(kind) {
-  if (kind === 'interface') {
-    const next = !elements.compactMode.checked;
-    elements.compactMode.checked = next;
-    applyCompactMode(next);
-    renderQuickSettings();
-    Toast.success(next ? 'Modo compacto ativado' : 'Modo normal ativado');
-    return;
-  }
+  const targets = {
+    video: elements.videoQuality,
+    audio: elements.micSelect,
+    camera: elements.cameraSelect
+  };
+  const target = targets[kind] || elements.cameraSelect;
 
   if (kind === 'audio' && !elements.micSelect?.options.length) {
     Toast.warning('Nenhum microfone encontrado');
     return;
   }
 
-  if (kind === 'screen' && !hasScreenShare()) {
-    Toast.warning('Compartilhar tela exige HTTPS e um navegador compatível');
-    return;
-  }
-
-  Modal.open('settings-modal');
-  refreshCaStatus();
-  const target = kind === 'video' ? elements.videoQuality : elements.micSelect;
-  window.setTimeout(() => target?.focus({ preventScroll: false }), 60);
-}
-
-function hasScreenShare() {
-  return !!(navigator.mediaDevices && typeof navigator.mediaDevices.getDisplayMedia === 'function');
+  navigateTo('settings');
+  window.setTimeout(() => {
+    if (document.body.dataset.view !== 'settings') return;
+    const anchor = target?.closest('.form-group') || target;
+    anchor?.scrollIntoView({ block: 'center' });
+    target?.focus({ preventScroll: true });
+  }, 60);
 }
 
 // Resumo dos ajustes rapidos: cada cartao mostra o valor que vale agora.
@@ -272,22 +287,16 @@ function renderQuickSettings() {
   const quality = ui.videoQuality || 'auto';
   const bitrate = Number(ui.maxBitrate) || 2500;
   const bitrateLabel = (bitrate / 1000).toFixed(bitrate % 1000 === 0 ? 0 : 1) + ' Mbps';
-  elements.quickVideoValue.textContent = quality === 'auto'
-    ? 'Automático · ' + bitrateLabel
-    : quality + ' · ' + bitrateLabel;
-  elements.quickVideoValue.title = 'Resolução e taxa de bits salvas para as próximas chamadas';
+  const qualityLabel = quality === 'auto' ? 'Automático' : quality;
+  elements.quickVideoValue.textContent = qualityLabel + ' · ' + bitrateLabel;
+  elements.quickVideoValue.title = 'Resolução e taxa de bits usadas nas chamadas';
 
-  const autoMute = !!elements.autoMute?.checked;
-  elements.quickAudioValue.textContent = autoMute
-    ? 'Entra com microfone desligado'
-    : 'Entra com microfone ligado';
-
-  elements.quickScreenValue.textContent = hasScreenShare()
-    ? 'Disponível na sala'
-    : 'Indisponível neste navegador';
-
-  const compact = !!elements.compactMode?.checked;
-  elements.quickInterfaceValue.textContent = compact ? 'Modo compacto' : 'Modo normal';
+  const mic = elements.micSelect?.selectedOptions?.[0]?.textContent?.trim();
+  const camera = elements.cameraSelect?.selectedOptions?.[0]?.textContent?.trim();
+  elements.quickAudioValue.textContent = mic || 'Padrão do sistema';
+  elements.quickCameraValue.textContent = camera || 'Padrão do sistema';
+  elements.quickAudioValue.title = elements.quickAudioValue.textContent;
+  elements.quickCameraValue.title = elements.quickCameraValue.textContent;
 }
 
 
@@ -324,12 +333,18 @@ function loadPreferences() {
     saveProfileToStorage();
   }
 
-  // Interface: o toggle do perfil aplica o que estiver salvo
-  const ui = Storage.get('uiPreferences', {});
-  elements.compactMode.checked = !!ui.compactMode;
-  applyCompactMode(!!ui.compactMode, true);
+  // Interface e video salvos: os controles refletem o que vale agora
+ const ui = Storage.get('uiPreferences', {});
+ elements.compactMode.checked = !!ui.compactMode;
+ applyCompactMode(!!ui.compactMode, true);
+ if (ui.videoQuality && Array.from(elements.videoQuality.options).some((option) => option.value === ui.videoQuality)) {
+ elements.videoQuality.value = ui.videoQuality;
+ }
+ const bitrate = Number(ui.maxBitrate) || 2500;
+ elements.maxBitrate.value = String(bitrate);
+ elements.maxBitrateValue.textContent = (bitrate / 1000).toFixed(bitrate % 1000 === 0 ? 0 : 1) + ' Mbps';
 
-  // Update avatar preview
+ // Update avatar preview
   updateAvatarPreview();
   renderQuickSettings();
 }
@@ -648,26 +663,31 @@ async function refreshCaStatus() {
   }
 }
 
-function saveSettings() {
-  const devices = {
+function persistDevices() {
+  Storage.set('devices', {
     cameraId: elements.cameraSelect.value || null,
     micId: elements.micSelect.value || null,
     speakerId: elements.speakerSelect.value || null
-  };
-  
-  Storage.set('devices', devices);
+  });
+  renderQuickSettings();
+}
 
+function updateBitrateLabel() {
+  const value = Number(elements.maxBitrate.value) || 2500;
+  elements.maxBitrateValue.textContent = (value / 1000).toFixed(value % 1000 === 0 ? 0 : 1) + ' Mbps';
+}
+
+function persistVideoPreferences() {
   Storage.set('uiPreferences', {
     ...Storage.get('uiPreferences', {}),
     videoQuality: elements.videoQuality.value,
-    maxBitrate: parseInt(elements.maxBitrate.value)
+    maxBitrate: Number(elements.maxBitrate.value) || 2500
   });
-  
-  Toast.success('Configurações salvas');
-  Modal.close('settings-modal');
+  renderQuickSettings();
 }
 
 // ============================================
+// Sons personalizados// ============================================
 // Sons personalizados
 // ============================================
 const customSounds = {}; // key -> { url, name }
@@ -903,40 +923,44 @@ function normalizeDiscoveredRoom(raw, network) {
 }
 
 function renderDiscovery() {
-  if (!elements.roomsList || !elements.discoveryStatus) return;
+  if (!elements.roomsList || !elements.discoveryMeta) return;
 
-  const online = discovery.network && discovery.network.state === 'available';
+  const network = discovery.network;
+  const online = !!network && network.state === 'available';
   const count = discovery.rooms.length;
-  let status = 'loading';
-  let statusText = 'Procurando…';
-  let emptyTitle = 'Procurando salas próximas';
-  let emptyDetail = 'Quando alguém criar uma sala no Radmin VPN ou na mesma rede, ela aparece aqui.';
+  const searching = discovery.loading || network?.state === 'starting';
 
-  if (!discovery.loading && discovery.network?.state === 'starting') {
-    status = 'loading';
-    statusText = 'Procurando…';
-  } else if (!discovery.loading && !online) {
-    status = 'unavailable';
-    statusText = 'Rede indisponível';
+  let state = 'loading';
+  let metaText = 'Procurando salas na rede local…';
+  let emptyTitle = 'Nenhuma sala por aqui';
+  let emptyDetail = 'Crie uma sala neste computador ou peça o código a alguém na mesma rede.';
+
+  if (!searching && !online) {
+    state = 'offline';
+    metaText = network?.error || 'Descoberta indisponível nesta rede';
     emptyTitle = 'Descoberta indisponível';
-    emptyDetail = discovery.network?.error || 'Não foi possível detectar a rede local. Você ainda pode entrar com um código.';
-  } else if (!discovery.loading && online && count === 0) {
-    status = 'empty';
-    statusText = 'Nenhuma sala';
-    emptyTitle = 'Nenhuma sala por aqui';
-    emptyDetail = 'Crie uma sala neste computador ou peça o código a alguém na mesma rede.';
-  } else if (online && count > 0) {
-    status = 'online';
-    statusText = count === 1 ? '1 sala' : count + ' salas';
+    emptyDetail = 'Você ainda pode entrar com um código de convite.';
+  } else if (!searching && online) {
+    state = 'online';
+    const where = [network.label, network.host].filter(Boolean).join(' · ');
+    metaText = where ? 'Buscando em ' + where : 'Buscando na rede local';
+    if (count === 0) {
+      emptyTitle = 'Nenhuma sala por aqui';
+      emptyDetail = 'Crie uma sala neste computador ou peça o código a alguém na mesma rede.';
+    }
   }
 
-  elements.discoveryStatus.dataset.state = status;
-  setText(elements.discoveryStatusText, statusText);
+  elements.discoveryMeta.dataset.state = state;
+  setText(elements.discoveryMetaText, metaText);
+  elements.discoveryMetaText.title = metaText;
+  if (elements.discoveryCount) {
+    elements.discoveryCount.hidden = count === 0;
+    elements.discoveryCount.textContent = count === 1 ? '1 sala' : count + ' salas';
+  }
   setText(elements.roomsEmptyTitle, emptyTitle);
   setText(elements.roomsEmptyDetail, emptyDetail);
-  if (elements.roomsEmpty) elements.roomsEmpty.hidden = online && count > 0;
-  if (elements.activeRooms) elements.activeRooms.classList.toggle('is-empty', !(online && count > 0));
-  renderNetworkLine(online);
+  if (elements.roomsEmpty) elements.roomsEmpty.hidden = count > 0;
+  if (elements.activeRooms) elements.activeRooms.classList.toggle('is-empty', count === 0);
 
   // O polling nao deve recriar a lista a cada 2,5 s: isso tiraria o foco do
   // teclado e faria leitores de tela repetirem as mesmas salas.
@@ -959,25 +983,6 @@ function setText(element, value) {
   if (element && element.textContent !== value) element.textContent = value;
 }
 
-// Linha de descoberta: mostra por onde o Grape esta procurando salas.
-function renderNetworkLine(online) {
-  if (!elements.networkLine || !elements.networkLineText) return;
-  const network = discovery.network;
-  const active = !!(online && network && network.host);
-  elements.networkLine.hidden = !active;
-  if (!active) return;
-
-  const parts = [];
-  if (network.label) parts.push(String(network.label));
-  if (network.host) parts.push(String(network.host));
-  const where = parts.join(' · ');
-  const text = where
-    ? 'Buscando na rede ' + where
-    : 'Buscando na rede local';
-  setText(elements.networkLineText, text);
-  elements.networkLineText.title = text;
-}
-
 
 function createRoomItem(room) {
   const item = document.createElement('div');
@@ -988,7 +993,7 @@ function createRoomItem(room) {
   main.className = 'room-item-main';
 
   const title = document.createElement('div');
-  title.className = 'room-item-title';
+  title.className = 'room-item-name';
   const heading = document.createElement('h3');
   heading.textContent = room.name;
   heading.title = room.name;
@@ -997,19 +1002,22 @@ function createRoomItem(room) {
   const meta = document.createElement('div');
   meta.className = 'room-item-meta';
   const code = document.createElement('span');
-  code.className = 'room-item-code';
+  code.className = 'room-item-tag';
   code.textContent = room.code;
   const count = document.createElement('span');
   count.className = 'room-item-count';
-  count.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/></svg>';
-  count.appendChild(document.createTextNode(room.participants + '/' + room.maxParticipants));
-  meta.append(code, count);
+  count.appendChild(document.createTextNode(room.participants + ' de ' + room.maxParticipants));
+  const separator = document.createElement('span');
+  separator.className = 'room-item-sep';
+  separator.setAttribute('aria-hidden', 'true');
+  separator.textContent = '·';
+  meta.append(code, separator, count);
   main.append(title, meta);
 
   const full = room.participants >= room.maxParticipants;
   const button = document.createElement('button');
   button.type = 'button';
-  button.className = 'btn btn-secondary room-join-btn';
+  button.className = 'btn btn-secondary btn-sm room-item-join';
   button.dataset.roomCode = room.code;
   button.disabled = full;
   button.textContent = full ? 'Cheia' : 'Entrar';
@@ -1312,4 +1320,4 @@ async function joinRoom() {
 // Initialize
 // ============================================
 // Make sure utils are available globally for inline scripts
-window.GamingCalls = { Logger, Toast, Modal, Storage, API, Devices, Utils };
+window.GamingCalls = { Logger, Toast, Storage, API, Devices, Utils };
