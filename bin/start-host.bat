@@ -48,6 +48,7 @@ set "PHP_INI_SCAN_DIR=%PROJECT_DIR%\portable\php\conf.d"
 if not exist "%PHP_INI_SCAN_DIR%" mkdir "%PHP_INI_SCAN_DIR%" >nul 2>&1
 > "%PHP_INI_SCAN_DIR%\zz-opcache.ini" echo opcache.file_cache="%OPCACHE_DIR%"
 >> "%PHP_INI_SCAN_DIR%\zz-opcache.ini" echo opcache.file_cache_fallback=1
+>> "%PHP_INI_SCAN_DIR%\zz-opcache.ini" echo opcache.enable_cli=0
 
 "%PHP_EXE%" -r "exit(PHP_VERSION_ID >= 80200 ? 0 : 2);" >nul 2>&1
 if errorlevel 2 call :fail DEPENDENCIES "PHP" "O PHP incluido precisa ser 8.2 ou superior. Reinstale o aplicativo." 10
