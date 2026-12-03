@@ -2181,7 +2181,8 @@ body.theme-room {
 .theme-room .view-tab {
   justify-content: center;
 }
-.theme-room .side-tab { flex: 1 1 0; }
+.theme-room .side-tab,
+.theme-room .view-tab {
   margin: 0;
   padding: 8px 12px;
   border: 0;
@@ -2189,8 +2190,20 @@ body.theme-room {
   color: var(--text-3);
   background: transparent;
 }
-.theme-room .side-tab::after,
+/* v2.0: abas Membros / Bate-papo com tamanho fixo */
+.theme-room .side-tabs { align-self: flex-start; max-width: 100%; }
+.theme-room .side-tab {
+  box-sizing: border-box;
+  flex: 0 1 128px;
+  width: 128px;
+  min-width: 0;
+  height: 44px;
+  padding: 0 10px;
+  white-space: nowrap;
+}
+.theme-room .side-tab svg { flex-shrink: 0; }
 .theme-room .view-tab::after { display: none; }
+.theme-room .side-tab::after { bottom: 0; }
 .theme-room .side-tab:hover,
 .theme-room .view-tab:hover { color: var(--text-1); background: rgba(255, 255, 255, .04); }
 .theme-room .side-tab.active,
