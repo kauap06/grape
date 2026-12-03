@@ -39,6 +39,9 @@ body {
    Estrutura
    ============================================ */
 .room {
+  width: 100%;
+  max-width: 1440px;
+  margin-inline: auto;
   height: 100vh;
   height: 100dvh;
   display: grid;
@@ -2191,7 +2194,8 @@ body.theme-room {
   background: transparent;
 }
 /* v2.0: abas Membros / Bate-papo com tamanho fixo */
-.theme-room .side-tabs { align-self: flex-start; max-width: 100%; }
+/* a barra de abas ocupa sempre a largura total do painel, em qualquer tela */
+.theme-room .side-tabs { align-self: stretch; width: 100%; max-width: 100%; }
 .theme-room .side-tab {
   box-sizing: border-box;
   flex: 0 1 128px;
