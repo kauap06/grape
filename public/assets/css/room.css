@@ -118,7 +118,6 @@ body {
 }
 .room-code svg { width: 11px; height: 11px; }
 .room-code:active { transform: scale(.97); }
-body.is-compact .room-code { border-radius: 6px; }
 .call-name {
   flex: 1;
   min-width: 0;
@@ -511,8 +510,7 @@ body.is-compact .room-code { border-radius: 6px; }
 
 /* Visão em grade: pilha com 2 participantes sorteados no lugar do avatar vazio */
 .viewing .user-avatar.is-stack,
-.theme-grape .viewing .user-avatar.is-stack,
-body.is-compact .viewing .user-avatar.is-stack {
+.theme-grape .viewing .user-avatar.is-stack, {
   width: auto;
   height: 28px;
   overflow: visible;
@@ -520,8 +518,7 @@ body.is-compact .viewing .user-avatar.is-stack {
   background-image: none;
   border-radius: 0;
 }
-.viewing .user-avatar.is-stack > .user-avatar,
-body.is-compact .viewing .user-avatar.is-stack > .user-avatar {
+.viewing .user-avatar.is-stack > .user-avatar, {
   width: 22px;
   height: 22px;
   font-size: 10px;
@@ -1869,7 +1866,6 @@ body.is-compact .viewing .user-avatar.is-stack > .user-avatar {
   white-space: nowrap;
   flex-shrink: 0;
 }
-body.is-compact .host-badge { font-size: 9px; padding: 1px 6px; }
 /* Botao "Silenciar todos" (host) no topo da lista */
 .mute-all-btn {
   display: flex;
@@ -1892,145 +1888,7 @@ body.is-compact .host-badge { font-size: 9px; padding: 1px 6px; }
 .mute-all-btn svg { width: 15px; height: 15px; }
 /* o display flex anularia o atributo hidden: reafirma o esconderijo */
 .mute-all-btn[hidden] { display: none; }
-body.is-compact .mute-all-btn { border-radius: 8px; }
 
-
-/* ==========================================================================
-   Modo compacto: últimos resquícios do tema padrão.
-   Fica no fim do arquivo e usa os IDs onde o tema padrão vence por
-   especificidade, para nada do visual roxo/arredondado sobrar.
-   ========================================================================== */
-body.is-compact .icon-btn,
-body.is-compact #leave-room-btn,
-body.is-compact #side-toggle,
-body.is-compact #side-close,
-body.is-compact #fullscreen-btn,
-body.is-compact #multi-btn,
-body.is-compact .dock-btn,
-body.is-compact .dock-ghost,
-body.is-compact .empty-action,
-body.is-compact .pane-tag,
-body.is-compact .chat-input,
-body.is-compact .chat-send,
-body.is-compact .mute-all-btn,
-body.is-compact .room-code {
-  border-radius: 8px;
-}
-body.is-compact .dock-main { border-radius: 10px; }
-body.is-compact .dock-btn,
-body.is-compact .empty-action { background: transparent; border-color: transparent; }
-body.is-compact .dock-btn:hover,
-body.is-compact .empty-action:hover { background: var(--min-line); }
-body.is-compact .pane-tag { background: rgba(13, 12, 17, 0.8); border-color: var(--min-line); }
-body.is-compact .chat-input { background: #111018; border-color: var(--min-line); }
-body.is-compact .chat-input:focus { box-shadow: none; border-color: var(--line-strong); }
-body.is-compact .chat-send { background: var(--min-line); color: var(--text); }
-
-/* Nada de gradiente ou brilho nos avatares */
-body.is-compact .user-avatar,
-body.is-compact .person .user-avatar,
-body.is-compact .viewing .user-avatar,
-body.is-compact .pane-empty .user-avatar,
-body.is-compact .profile-avatar,
-body.is-compact .chat-message-avatar {
-  background: var(--min-line);
-  background-image: none;
-  color: var(--text);
-  box-shadow: none;
-}
-body.is-compact .profile-avatar { border-radius: 50%; }
-
-/* O anel de voz é informação, não decoração: continua visível no modo compacto. */
-body.is-compact .person.audio-active .user-avatar,
-body.is-compact .user-avatar.audio-active,
-body.is-compact .viewing .user-avatar.audio-active {
-  box-shadow: 0 0 0 2px var(--color-online);
-}
-
-/* Botões e indicadores sem realce */
-body.is-compact #fullscreen-btn,
-body.is-compact .status-dot,
-body.is-compact .live-pip,
-body.is-compact .dock-leave,
-body.is-compact .chat-send { background-image: none; }
-body.is-compact .dock-leave { background: #c4262f; }
-body.is-compact .dock-leave:hover { background: #d4313a; }
-
-/* Campos e interruptor neutros */
-body.is-compact .settings-input,
-body.is-compact .btn-secondary,
-body.is-compact .btn-ghost {
-  background: #111018;
-  border-color: var(--min-line);
-  box-shadow: none;
-}
-body.is-compact .switch-track { background: var(--min-line); border-color: var(--min-line); border-radius: 6px; }
-body.is-compact .switch-thumb { background: var(--color-accent-primary); border-radius: 4px; }
-body.is-compact .preference-switch input:checked + .switch-track {
-  background: var(--color-accent-primary);
-  border-color: var(--color-accent-primary);
-}
-
-/* Avisos */
-body.is-compact .toast,
-body.is-compact .toast.success,
-body.is-compact .toast.info,
-body.is-compact .toast.warning,
-body.is-compact .toast.error {
-  background: var(--min-surface);
-  border-color: var(--min-line);
-  box-shadow: none;
-  border-radius: 8px;
-}
-body.is-compact .toast-close { color: var(--text-2); }
-/* Últimos pontos com cor de destaque do tema padrão */
-body.is-compact #fullscreen-btn {
-  background: var(--min-surface);
-  border-color: var(--min-line);
-  color: var(--text-2);
-}
-body.is-compact #fullscreen-btn:hover { background: var(--min-line); color: var(--text); }
-body.is-compact #settings-close,
-body.is-compact .modal-close { color: var(--text-2); }
-body.is-compact #profile-avatar-preview { box-shadow: none; background: var(--min-line); background-image: none; color: var(--text); border-color: var(--min-line); }
-body.is-compact .switch-label small,
-body.is-compact .field-hint,
-body.is-compact .settings-hint { color: var(--text-3); }
-body.is-compact #settings-save,
-body.is-compact .btn-primary {
-  background: var(--min-line);
-  color: var(--text);
-  border-color: var(--min-line);
-}
-body.is-compact #settings-save:hover,
-body.is-compact .btn-primary:hover:not(:disabled) { background: var(--line-strong); }
-
-/* Multi Screen no modo compacto: superfícies neutras, sem brilho */
-body.is-compact .multi-tile,
-body.is-compact .multi-picker-panel,
-body.is-compact .multi-add {
-  border-radius: var(--radius-md);
-}
-body.is-compact .multi-tile.is-focused { box-shadow: none; border-color: var(--line-strong); }
-body.is-compact .multi-tile-remove,
-body.is-compact .multi-tab-close { border-radius: var(--radius-sm); }
-body.is-compact .multi-add {
-  background: var(--min-surface);
-  border-color: var(--min-line);
-  box-shadow: none;
-  -webkit-backdrop-filter: none;
-  backdrop-filter: none;
-}
-body.is-compact .multi-add:hover:not(:disabled) { background: var(--min-line); border-color: var(--line-strong); }
-body.is-compact .multi-picker-panel {
-  background: var(--min-surface);
-  border-color: var(--min-line);
-  box-shadow: none;
-  -webkit-backdrop-filter: none;
-  backdrop-filter: none;
-}
-body.is-compact .multi-pick-item:hover { background: var(--min-line); }
-body.is-compact .multi-empty strong { color: var(--text); }
 
 /* ============================================
    Seletores rápidos de dispositivo / transmissão
@@ -2122,10 +1980,6 @@ body.is-compact .multi-empty strong { color: var(--text); }
   background: transparent;
   border-color: transparent;
   color: #8bfaff;
-}
-body.is-compact .dock-pair {
-  border-color: var(--min-line);
-  background: var(--min-surface);
 }
 #switch-screen-btn[hidden] { display: none; }
 

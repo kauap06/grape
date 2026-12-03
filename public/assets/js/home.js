@@ -114,8 +114,7 @@ function cacheElements() {
   elements.testMediaBtn = document.getElementById('test-media-btn');
   
   // Settings preferences
-  elements.compactMode = document.getElementById('compact-mode');
-  elements.videoQuality = document.getElementById('video-quality');
+   elements.videoQuality = document.getElementById('video-quality');
   elements.maxBitrate = document.getElementById('max-bitrate');
   elements.maxBitrateValue = document.getElementById('max-bitrate-value');
 
@@ -152,10 +151,6 @@ function setupEventListeners() {
   elements.autoMute?.addEventListener('change', () => {
     savePreference('autoMute', elements.autoMute.checked);
   });
-  elements.compactMode?.addEventListener('change', () => {
-    applyCompactMode(elements.compactMode.checked);
-  });
-
   // Salas
   elements.createRoomBtn.addEventListener('click', createRoom);
   elements.joinRoomBtn.addEventListener('click', joinRoom);
@@ -277,10 +272,8 @@ function loadPreferences() {
     saveProfileToStorage();
   }
 
-  // Interface e video salvos: os controles refletem o que vale agora
+  // Vídeo salvo: os controles refletem o que vale agora
  const ui = Storage.get('uiPreferences', {});
- elements.compactMode.checked = !!ui.compactMode;
- applyCompactMode(!!ui.compactMode, true);
  if (ui.videoQuality && Array.from(elements.videoQuality.options).some((option) => option.value === ui.videoQuality)) {
  elements.videoQuality.value = ui.videoQuality;
  }
@@ -308,46 +301,6 @@ function saveDisplayName() {
 function savePreference(key, value) {
   state.preferences[key] = value;
   saveProfileToStorage();
-}
-
-// Modo compacto: interruptor único que troca a interface para um visual
-// minimalista (CSS em body.is-compact) e desliga timestamps/animações.
-// O snapshot guarda o que o usuário tinha, para o "desligar" restaurar.
-const COMPACT_PRESET = { showTimestamps: false, animationsEnabled: false };
-
-function applyCompactMode(enabled, silent = false) {
-  const ui = Storage.get('uiPreferences', {});
-
-  if (enabled) {
-    if (!ui.compactSnapshot) {
-      Storage.set('uiPreferences', {
-        ...ui,
-        compactSnapshot: {
-          showTimestamps: !!ui.showTimestamps,
-          animationsEnabled: ui.animationsEnabled !== false
-        }
-      });
-    }
-    document.body.classList.add('is-compact');
-    document.body.classList.add('no-animations');
-  } else {
-    const snap = ui.compactSnapshot;
-    if (snap) {
-      document.body.classList.toggle('no-animations', snap.animationsEnabled === false);
-    } else {
-      document.body.classList.remove('no-animations');
-    }
-    document.body.classList.remove('is-compact');
-  }
-
-  if (!silent) {
-    Storage.set('uiPreferences', {
-      ...Storage.get('uiPreferences', {}),
-      compactMode: enabled,
-      showTimestamps: enabled ? COMPACT_PRESET.showTimestamps : (ui.compactSnapshot?.showTimestamps ?? false),
-      animationsEnabled: enabled ? COMPACT_PRESET.animationsEnabled : (ui.compactSnapshot?.animationsEnabled ?? true)
-    });
-  }
 }
 
 function saveProfile() {

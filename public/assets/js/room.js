@@ -197,9 +197,6 @@ document.addEventListener('DOMContentLoaded', async () => {
   }
   const profile = Storage.get('profile', {});
 
-  // Modo compacto escolhido na home (ou aqui): aplica o visual minimalista
-  // também nesta tela, que compartilha a mesma chave de preferência.
-  const uiPrefs = Storage.get('uiPreferences', {});
   state.displayName = clampDisplayName(((invitedName || profile.displayName || state.displayName || '').trim()) || 'Jogador');
   const storedAvatar = serializeAvatar(profile.avatar);
   if (storedAvatar) {
@@ -217,9 +214,6 @@ document.addEventListener('DOMContentLoaded', async () => {
   if (savedPos && isFinite(savedPos.x) && isFinite(savedPos.y)) state.camPos = savedPos;
 
   cacheElements();
-  // Depois de cacheElements: aplica o visual e deixa o interruptor no mesmo
-  // estado (antes disso o checkbox ainda não existia e ficava dessincronizado).
-  setCompactMode(!!uiPrefs.compactMode, true);
   loadSettings();
   // Não atrasa a entrada na sala se o IndexedDB estiver lento/indisponível.
   await Promise.race([
@@ -504,28 +498,11 @@ function cacheElements() {
   elements.profilePhotoBtn = $('profile-photo-btn');
   elements.profilePhotoRemove = $('profile-photo-remove');
   elements.profilePhotoInput = $('profile-photo-input');
-  elements.compactMode = $('room-compact-mode');
   elements.muteAllBtn = $('mute-all-btn');
 
   if (elements.roomName) elements.roomName.textContent = state.roomName;
 }
 
-/**
- * Liga/desliga o modo compacto. A preferência é compartilhada com a home
- * (mesma chave uiPreferences), então a escolha vale nas duas telas.
- */
-function setCompactMode(enabled, silent = false) {
-  document.body.classList.toggle('is-compact', enabled);
-  document.body.classList.toggle('no-animations', enabled);
-  if (elements.compactMode) elements.compactMode.checked = enabled;
-  if (silent) return;
-  const ui = Storage.get('uiPreferences', {});
-  Storage.set('uiPreferences', {
-    ...ui,
-    compactMode: enabled,
-    animationsEnabled: enabled ? false : (ui.compactSnapshot?.animationsEnabled ?? true)
-  });
-}
 function setupEventListeners() {
   // Sidebar
   elements.leaveRoomBtn?.addEventListener('click', leaveRoom);
@@ -653,9 +630,6 @@ function setupEventListeners() {
   elements.profilePhotoBtn?.addEventListener('click', () => elements.profilePhotoInput?.click());
   elements.profilePhotoInput?.addEventListener('change', onProfilePhotoSelected);
   elements.profilePhotoRemove?.addEventListener('click', removeProfilePhoto);
-  elements.compactMode?.addEventListener('change', () => {
-    setCompactMode(elements.compactMode.checked);
-  });
   elements.muteAllBtn?.addEventListener('click', () => sendWebSocketMessage('admin-mute-all', {}));
   elements.maxBitrate?.addEventListener('input', (e) => {
     if (elements.maxBitrateValue) elements.maxBitrateValue.textContent = `${e.target.value} kbps`;
@@ -1169,10 +1143,6 @@ let profilePhotoRevision = 0;
 
 function openSettings(tab = 'profile') {
   resetProfileDraft();
-  // O interruptor sempre reflete o que está aplicado na tela.
-  if (elements.compactMode) {
-    elements.compactMode.checked = document.body.classList.contains('is-compact');
-  }
   switchSettingsTab(tab);
   refreshMediaDevices();
   Modal.open('settings-modal');

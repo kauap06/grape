@@ -346,17 +346,6 @@ $prefsJson = json_encode(
                             <p class="field-hint">Até 5 MB. A mudança aparece para todos ao salvar.</p>
                         </div>
 
-                        <div class="settings-group">
-                            <span class="form-label">Interface</span>
-                            <label class="preference-switch" for="room-compact-mode">
-                                <input type="checkbox" id="room-compact-mode" role="switch">
-                                <span class="switch-track" aria-hidden="true"><span class="switch-thumb"></span></span>
-                                <span class="switch-label">
-                                    Modo compacto
-                                    <small>Visual minimalista, sem animações</small>
-                                </span>
-                            </label>
-                        </div>
                     </section>
 
                     <!-- Dispositivos -->

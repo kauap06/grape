@@ -34,7 +34,7 @@ O chat envia mensagens em tempo real para todos os participantes, com o nome de 
 
 Você pode escolher o nome exibido e uma foto de perfil de até 5 MB; a imagem é reduzida antes de ser guardada. Na página **Sons** também é possível trocar os sons de entrada, saída, silenciamento, reativação e início de compartilhamento de tela. Cada som pode ser ouvido, substituído por um arquivo de até 5 MB ou removido para voltar ao padrão. Os sons personalizados ficam no navegador.
 
-O modo compacto deixa a interface com superfícies planas e sem transparências. As preferências de nome, áudio, dispositivos e interface são lembradas neste navegador.
+As preferências de nome, áudio, dispositivos e vídeo são lembradas neste navegador.
 
 ## Como iniciar
 

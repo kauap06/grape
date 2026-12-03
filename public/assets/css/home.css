@@ -372,7 +372,7 @@
   display: flex; flex-direction: column; gap: 4px;
   min-height: 0; max-height: 360px; overflow-y: auto;
 }
-.rooms-empty { display: flex; flex-direction: column; gap: 3px; padding: 8px 0 4px; margin-block: auto; }
+.rooms-empty { display: flex; flex-direction: column; gap: 3px; padding: 8px 0 4px; margin-block: 0; }
 .rooms-empty strong { font-size: 12.5px; font-weight: 600; color: var(--text-2); }
 .rooms-empty p { margin: 0; max-width: 62ch; font-size: 11.5px; line-height: 1.45; color: var(--text-3); }
 .rooms-list { display: flex; flex-direction: column; gap: 4px; }
@@ -420,6 +420,12 @@
 .settings-block--wide { grid-column: 1 / -1; }
 .settings-block .block-note { margin-top: -6px; }
 .settings-block > .btn { align-self: flex-start; }
+.settings-block--data {
+ display: grid; grid-template-columns: minmax(0, 1fr) auto;
+ gap: 4px 24px; align-items: center;
+}
+.settings-block--data .block-note { grid-column: 1; max-width: 72ch; margin-top: 0; }
+.settings-block--data > .btn { grid-column: 2; grid-row: 1 / span 2; align-self: center; }
 .device-selectors {
   display: grid; grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 10px; margin: 0;
@@ -633,14 +639,3 @@
   0%, 100% { opacity: 0.45; }
   50% { opacity: 1; }
 }
-
-/* ==========================================================================
-   Modo compacto: sem realce roxo, superficies planas, sem animacoes.
-   ========================================================================== */
-body.is-compact.page-home * { animation-duration: 0.01ms !important; }
-body.is-compact.page-home .side-link.is-active { background: var(--surface-2); }
-body.is-compact.page-home .side-link.is-active svg { color: var(--text-2); }
-body.is-compact.page-home .side-link.is-active::before { display: none; }
-body.is-compact.page-home .switch-input:checked ~ .switch-track { background: var(--line-3); border-color: var(--line-3); }
-body.is-compact.page-home .switch-input:checked ~ .switch-track .switch-thumb { background: var(--text-1); }
-body.is-compact.page-home .discovery-meta[data-state="loading"] .discovery-dot { animation: none; opacity: 1; }

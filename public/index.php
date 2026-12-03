@@ -33,7 +33,7 @@ $prefsJson = json_encode(
 ) ?: '{}';
 
 // Versao exibida na barra lateral, na pagina Sobre e na assinatura da build.
-$version = (string) Config::get('app.version', '1.5.2');
+$version = (string) Config::get('app.version', '1.5.3');
 
 $repoUrl = 'https://github.com/kauap06/grape';
 $githubIssuesUrl = $repoUrl . '/issues';
@@ -266,17 +266,6 @@ Reportar no GitHub
 </div>
 </section>
 
-<section class="panel settings-block" aria-labelledby="interface-title">
-<h2 class="panel-title" id="interface-title">Aparência</h2>
-<label class="setting-row" for="compact-mode">
-<input type="checkbox" id="compact-mode" class="switch-input" role="switch">
-<span class="setting-copy">
-<span class="setting-title">Modo compacto</span>
-<small>Superfícies planas, sem animações</small>
-</span>
-<span class="switch-track" aria-hidden="true"><span class="switch-thumb"></span></span>
-</label>
-</section>
 
 <section class="panel settings-block" aria-labelledby="cert-title">
 <h2 class="panel-title" id="cert-title">Certificado</h2>
@@ -302,7 +291,7 @@ Reportar no GitHub
 </details>
 </section>
 
-<section class="panel settings-block" aria-labelledby="data-title">
+<section class="panel settings-block settings-block--wide settings-block--data" aria-labelledby="data-title">
 <h2 class="panel-title" id="data-title">Dados</h2>
 <p class="block-note">Apaga perfil, preferências, dispositivos e sons salvos neste navegador. Não dá para desfazer.</p>
 <button type="button" class="btn btn-danger" id="reset-data-btn">Apagar dados</button>
