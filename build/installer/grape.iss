@@ -53,7 +53,7 @@ SolidCompression=yes
 WizardStyle=modern dynamic
 WizardImageFile=assets\wizard-large.bmp,assets\wizard-large@2x.bmp
 WizardSmallImageFile=assets\wizard-small.bmp,assets\wizard-small@2x.bmp
-CloseApplications=no
+CloseApplications=yes
 RestartApplications=no
 SetupLogging=yes
 
@@ -94,6 +94,7 @@ Name: "desktopicon"; Description: "Atalho na área de trabalho"; GroupDescriptio
 
 [Files]
 Source: "{#PayloadDir}\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs; Excludes: "LEIA-ME.txt,BUILD-INFO.txt,composer.json,composer.lock"
+Source: "assets\stop-running.ps1"; DestDir: "{tmp}"; Flags: dontcopy
 
 [Dirs]
 Name: "{app}\data"; Flags: uninsneveruninstall
@@ -128,12 +129,50 @@ begin
   end;
 end;
 
+function StopRunningGrape(RootPath: String): Boolean;
+var
+  ScriptPath: String;
+  PowerShell: String;
+  Arguments: String;
+  ResultCode: Integer;
+begin
+  Result := False;
+  ExtractTemporaryFile('stop-running.ps1');
+  ScriptPath := ExpandConstant('{tmp}\stop-running.ps1');
+  if not FileExists(ScriptPath) then
+  begin
+    Log('O auxiliar stop-running.ps1 nao foi extraido.');
+    exit;
+  end;
+
+  PowerShell := ExpandConstant('{sysnative}\WindowsPowerShell\v1.0\powershell.exe');
+  if not FileExists(PowerShell) then
+    PowerShell := ExpandConstant('{sys}\WindowsPowerShell\v1.0\powershell.exe');
+  if not FileExists(PowerShell) then
+  begin
+    Log('Windows PowerShell nao encontrado para encerrar o Grape.');
+    exit;
+  end;
+
+  Arguments := '-NoLogo -NoProfile -NonInteractive -ExecutionPolicy Bypass -File "' +
+    ScriptPath + '" -Root "' + RootPath + '"';
+  Log('Encerrando processos do Grape em ' + RootPath);
+  if not Exec(PowerShell, Arguments, '', SW_HIDE, ewWaitUntilTerminated, ResultCode) then
+  begin
+    Log('Nao foi possivel executar o encerramento do Grape.');
+    exit;
+  end;
+
+  Log('Encerramento do Grape terminou com codigo ' + IntToStr(ResultCode) + '.');
+  Result := ResultCode = 0;
+end;
+
 function PrepareToInstall(var NeedsRestart: Boolean): String;
 begin
-  if FindWindowByWindowName('Grape') <> 0 then
-    Result := 'Feche o Grape para continuar.'
-  else
-    Result := '';
+  NeedsRestart := False;
+  Result := '';
+  if not StopRunningGrape(ExpandConstant('{app}')) then
+    Result := 'Não foi possível fechar o Grape que está em execução. Feche todas as janelas do Grape e tente novamente.';
 end;
 
 function InitializeUninstall(): Boolean;

@@ -108,22 +108,52 @@ if !DB_PORT_OK! EQU 0 call :fail DATABASE "MariaDB" "O MariaDB nao abriu a porta
 REM O bootstrap e repetido ate o banco aceitar conexoes. Isso elimina a corrida
 REM entre o processo mysqld e o primeiro acesso PDO.
 call :stage DATABASE "Inicializando o banco de dados" "MariaDB"
-> "%PROJECT_DIR%\logs\database-bootstrap.log" echo Preparando banco em %DATE% %TIME%
+REM O log central pode estar aberto por antivirus/leitor e recusar anexos.
+REM Cada tentativa grava em um arquivo temporario exclusivo e so o resultado
+REM final vai para database-bootstrap.log.
+set "DB_LOG=%PROJECT_DIR%\logs\database-bootstrap.log"
+set "DB_TRY_LOG=%TEMP%\grape-db-bootstrap-%RANDOM%-%RANDOM%.log"
+> "!DB_TRY_LOG!" echo Preparando banco em %DATE% %TIME%
 set "DB_OK=0"
 for /l %%n in (1,1,45) do (
-    if !DB_OK! EQU 0 (
-        "%PHP_EXE%" "%PROJECT_DIR%\database\bootstrap.php" >> "%PROJECT_DIR%\logs\database-bootstrap.log" 2>&1
-        if !errorlevel! EQU 0 set "DB_OK=1"
-        if !DB_OK! EQU 0 ping -n 2 -w 1000 127.0.0.1 >nul 2>&1
-    )
+ if !DB_OK! EQU 0 (
+ "%PHP_EXE%" "%PROJECT_DIR%\database\bootstrap.php" > "!DB_TRY_LOG!" 2>&1
+ if !errorlevel! EQU 0 (
+ set "DB_OK=1"
+ ) else (
+ >> "!DB_TRY_LOG!" echo Tentativa %%n falhou com codigo !errorlevel!.
+ findstr /I /C:"Acesso negado." /C:"Access is denied." "!DB_TRY_LOG!" >nul 2>&1
+ if not errorlevel 1 (
+ type "!DB_TRY_LOG!" >> "!DB_LOG!" 2>nul
+ del "!DB_TRY_LOG!" >nul 2>&1
+ call :fail DATABASE "Banco de dados" "O Windows negou acesso aos arquivos do Grape. Libere a pasta do Grape no antivirus ou reinstale com a mesma conta do Windows usada para abrir o aplicativo." 22
+ )
+ ping -n 2 -w 1000 127.0.0.1 >nul 2>&1
+ )
+ )
 )
-if !DB_OK! EQU 0 call :fail DATABASE "MariaDB" "O banco de dados nao aceitou a configuracao inicial. Consulte logs\database-bootstrap.log." 22
+if !DB_OK! EQU 0 (
+ type "!DB_TRY_LOG!" >> "!DB_LOG!" 2>nul
+ del "!DB_TRY_LOG!" >nul 2>&1
+ call :fail DATABASE "MariaDB" "O banco de dados nao aceitou a configuracao inicial. Consulte logs\database-bootstrap.log." 22
+)
 
-"%PHP_EXE%" "%PROJECT_DIR%\database\migrate.php" >> "%PROJECT_DIR%\logs\database-bootstrap.log" 2>&1
-if !errorlevel! NEQ 0 call :fail DATABASE "Banco de dados" "A atualizacao do esquema do banco falhou. Consulte logs\database-bootstrap.log." 23
+"%PHP_EXE%" "%PROJECT_DIR%\database\migrate.php" >> "!DB_TRY_LOG!" 2>&1
+if !errorlevel! NEQ 0 (
+ type "!DB_TRY_LOG!" >> "!DB_LOG!" 2>nul
+ del "!DB_TRY_LOG!" >nul 2>&1
+ call :fail DATABASE "Banco de dados" "A atualizacao do esquema do banco falhou. Consulte logs\database-bootstrap.log." 23
+)
 
-"%PHP_EXE%" "%PROJECT_DIR%\database\healthcheck.php" >> "%PROJECT_DIR%\logs\database-bootstrap.log" 2>&1
-if !errorlevel! NEQ 0 call :fail DATABASE "Banco de dados" "O banco iniciou, mas a verificacao de leitura falhou. Consulte logs\database-bootstrap.log." 24
+"%PHP_EXE%" "%PROJECT_DIR%\database\healthcheck.php" >> "!DB_TRY_LOG!" 2>&1
+if !errorlevel! NEQ 0 (
+ type "!DB_TRY_LOG!" >> "!DB_LOG!" 2>nul
+ del "!DB_TRY_LOG!" >nul 2>&1
+ call :fail DATABASE "Banco de dados" "O banco iniciou, mas a verificacao de leitura falhou. Consulte logs\database-bootstrap.log." 24
+)
+
+copy /y "!DB_TRY_LOG!" "!DB_LOG!" >nul 2>&1
+if not errorlevel 1 del "!DB_TRY_LOG!" >nul 2>&1
 
 REM ---- IPs de rede ------------------------------------------------------------
 set "SHARE_IP="
