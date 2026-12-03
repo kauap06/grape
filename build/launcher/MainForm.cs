@@ -1196,6 +1196,12 @@ namespace Grape.Launcher
 
             if (IsRemoteRoomUri(e.Uri)) return;
 
+            if (TryOpenExternal(e.Uri))
+            {
+                e.Cancel = true;
+                return;
+            }
+
             Log.Write("Blocked external navigation: " + e.Uri);
             e.Cancel = true;
         }
@@ -1297,7 +1303,7 @@ namespace Grape.Launcher
             {
                 _webView.CoreWebView2.Navigate(e.Uri);
             }
-            else if (!string.IsNullOrEmpty(e.Uri))
+            else if (!TryOpenExternal(e.Uri) && !string.IsNullOrEmpty(e.Uri))
             {
                 Log.Write("Blocked external window: " + e.Uri);
             }
@@ -1371,6 +1377,33 @@ namespace Grape.Launcher
         {
             if (IsLocalAppUri(uri)) return true;
             return IsRemoteRoomUri(uri);
+        }
+
+        /// <summary>
+        /// Links do projeto são abertos no navegador padrão, nunca dentro da
+        /// janela do app: o WebView precisa continuar restrito à interface local
+        /// e às salas remotas.
+        /// </summary>
+        private static bool TryOpenExternal(string uri)
+        {
+            try
+            {
+                Uri parsed = new Uri(uri);
+                if (parsed.Scheme != "https") return false;
+                if (!String.Equals(parsed.Host, "github.com", StringComparison.OrdinalIgnoreCase)) return false;
+                string path = parsed.AbsolutePath.TrimEnd('/');
+                if (!String.Equals(path, "/kauap06/grape", StringComparison.OrdinalIgnoreCase) &&
+                    !path.StartsWith("/kauap06/grape/", StringComparison.OrdinalIgnoreCase)) return false;
+
+                Process.Start(new ProcessStartInfo(uri) { UseShellExecute = true });
+                Log.Write("Opened external link: " + uri);
+                return true;
+            }
+            catch (Exception ex)
+            {
+                Log.Write("Could not open external link: " + ex.Message);
+                return false;
+            }
         }
 
         private bool IsRemoteRoomUri(string uri)

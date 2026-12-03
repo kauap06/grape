@@ -279,7 +279,7 @@ function loadPreferences() {
  }
  const bitrate = Number(ui.maxBitrate) || 2500;
  elements.maxBitrate.value = String(bitrate);
- elements.maxBitrateValue.textContent = (bitrate / 1000).toFixed(bitrate % 1000 === 0 ? 0 : 1) + ' Mbps';
+ updateBitrateLabel();
 
  // Update avatar preview
   updateAvatarPreview();
@@ -567,9 +567,19 @@ function persistDevices() {
   });
 }
 
+function updateRangeProgress(input) {
+ if (!input) return;
+ const min = Number(input.min) || 0;
+ const max = Number(input.max) || 100;
+ const value = Number(input.value) || min;
+ const progress = max > min ? ((value - min) / (max - min)) * 100 : 0;
+ input.style.setProperty('--range-progress', progress + '%');
+}
+
 function updateBitrateLabel() {
-  const value = Number(elements.maxBitrate.value) || 2500;
-  elements.maxBitrateValue.textContent = (value / 1000).toFixed(value % 1000 === 0 ? 0 : 1) + ' Mbps';
+ const value = Number(elements.maxBitrate.value) || 2500;
+ elements.maxBitrateValue.textContent = (value / 1000).toFixed(value % 1000 === 0 ? 0 : 1) + ' Mbps';
+ updateRangeProgress(elements.maxBitrate);
 }
 
 function persistVideoPreferences() {

@@ -54,6 +54,11 @@ $latestReleaseUrl = $repoUrl . '/releases/latest';
 <link rel="stylesheet" href="<?= Url::asset('assets/css/home.css') ?>">
 </head>
 <body class="theme-grape page-home" data-view="home">
+<div class="deco" aria-hidden="true">
+<span class="blob blob-tl"></span>
+<span class="blob blob-tr"></span>
+<span class="blob blob-br"></span>
+</div>
 <div class="app-container">
 <aside class="sidebar" aria-label="Navegação do Grape">
 <div class="sidebar-brand">
