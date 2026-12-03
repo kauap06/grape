@@ -58,7 +58,6 @@ document.addEventListener('DOMContentLoaded', async () => {
   setupEventListeners();
  updateAvatarPreview();
  await loadDevices();
- renderQuickSettings();
 
  navigateTo(viewFromHash());
  startDiscovery();
@@ -102,13 +101,6 @@ function cacheElements() {
   elements.discoveryCount = document.getElementById('discovery-count');
   elements.refreshRoomsBtn = document.getElementById('refresh-rooms-btn');
 
-  // Ajustes rapidos (coluna direita) e atalho "Todas as configuracoes"
-  elements.settingsBtnQuick = document.getElementById('settings-btn-quick');
-  elements.quickTiles = Array.from(document.querySelectorAll('.quick-tile'));
-  elements.quickVideoValue = document.getElementById('quick-video-value');
-  elements.quickAudioValue = document.getElementById('quick-audio-value');
-  elements.quickCameraValue = document.getElementById('quick-camera-value');
-  
   // Navegacao entre as paginas do app
   elements.workspace = document.querySelector('.workspace');
   elements.views = Array.from(document.querySelectorAll('[data-view-panel]'));
@@ -185,12 +177,6 @@ function setupEventListeners() {
     refreshDiscovery({ manual: true });
   });
 
-  // Ajustes rapidos: cada cartao abre Configuracoes no controle que resume
-  elements.settingsBtnQuick?.addEventListener('click', () => navigateTo('settings'));
-  elements.quickTiles.forEach((tile) => {
-    tile.addEventListener('click', () => openSetting(tile.dataset.setting));
-  });
-
   // Dispositivos salvam ao trocar: sem botao de confirmar
   [elements.cameraSelect, elements.micSelect, elements.speakerSelect].forEach((select) => {
     select?.addEventListener('change', persistDevices);
@@ -256,59 +242,6 @@ function showView(name) {
   if (safe === 'settings') refreshCaStatus();
 }
 
-// Abre Configuracoes ja posicionado no bloco do cartao tocado.
-function openSetting(kind) {
-  const targets = {
-    video: elements.videoQuality,
-    audio: elements.micSelect,
-    camera: elements.cameraSelect
-  };
-  const target = targets[kind] || elements.cameraSelect;
-
-  if (kind === 'audio' && !elements.micSelect?.options.length) {
-    Toast.warning('Nenhum microfone encontrado');
-    return;
-  }
-
-  navigateTo('settings');
-  window.setTimeout(() => {
-    if (document.body.dataset.view !== 'settings') return;
-    const anchor = target?.closest('.form-group') || target;
-    anchor?.scrollIntoView({ block: 'center' });
-    target?.focus({ preventScroll: true });
-  }, 60);
-}
-
-// Resumo dos ajustes rapidos: cada cartao mostra o valor que vale agora.
-function renderQuickSettings() {
-  if (!elements.quickVideoValue) return;
-
-  const ui = Storage.get('uiPreferences', {});
-  const quality = ui.videoQuality || 'auto';
-  const bitrate = Number(ui.maxBitrate) || 2500;
-  const bitrateLabel = (bitrate / 1000).toFixed(bitrate % 1000 === 0 ? 0 : 1) + ' Mbps';
-  const qualityLabel = quality === 'auto' ? 'Automático' : quality;
-  elements.quickVideoValue.textContent = qualityLabel + ' · ' + bitrateLabel;
-  elements.quickVideoValue.title = 'Resolução e taxa de bits usadas nas chamadas';
-
-  const mic = friendlyDeviceLabel(elements.micSelect?.selectedOptions?.[0]?.textContent);
-  const camera = friendlyDeviceLabel(elements.cameraSelect?.selectedOptions?.[0]?.textContent);
-  elements.quickAudioValue.textContent = mic || 'Padrão do sistema';
-  elements.quickCameraValue.textContent = camera || 'Padrão do sistema';
-  elements.quickAudioValue.title = elements.quickAudioValue.textContent;
-  elements.quickCameraValue.title = elements.quickCameraValue.textContent;
-}
-
-// No resumo do inicio, mostra so o nome reconhecivel do aparelho. Os IDs
-// tecnicos que o Chromium as vezes anexa ao rotulo ficam nas Configuracoes.
-function friendlyDeviceLabel(label) {
-  if (!label) return '';
-  return label
-    .replace(/\s*\([0-9a-f]{4}:[0-9a-f]{4}\)\s*$/i, '')
-    .replace(/^(default|communications|padr[aã]o|comunica[cç][oõ]es)\s*[-–—:]\s*/i, '')
-    .replace(/\s+/g, ' ')
-    .trim();
-}
 
 
 function debounce(fn, delay) {
@@ -357,7 +290,6 @@ function loadPreferences() {
 
  // Update avatar preview
   updateAvatarPreview();
-  renderQuickSettings();
 }
 
 function enforceDisplayNameLimit() {
@@ -680,7 +612,6 @@ function persistDevices() {
     micId: elements.micSelect.value || null,
     speakerId: elements.speakerSelect.value || null
   });
-  renderQuickSettings();
 }
 
 function updateBitrateLabel() {
@@ -694,7 +625,6 @@ function persistVideoPreferences() {
     videoQuality: elements.videoQuality.value,
     maxBitrate: Number(elements.maxBitrate.value) || 2500
   });
-  renderQuickSettings();
 }
 
 // ============================================

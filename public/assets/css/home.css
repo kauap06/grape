@@ -14,7 +14,7 @@
   --field-h-sm: 30px;
   --sidebar-w: 208px;
   --sidebar-rail: 68px;
-  --content-max: 1320px;
+  --content-max: 1440px;
 
   --text-1: #f4f1f8;
   --text-2: #c9c2d6;
@@ -131,8 +131,10 @@
   min-width: 0; min-height: 0;
   padding: var(--ws-pad);
   overflow: auto;
+  container-type: inline-size;
 }
 .view { width: 100%; max-width: var(--content-max); margin: 0 auto; }
+.view-home { min-height: 100%; display: flex; flex-direction: column; justify-content: center; gap: var(--ws-gap); }
 
 /* ---------- Paineis ---------- */
 .panel {
@@ -273,11 +275,17 @@
 /* ---------- Inicio: grade ---------- */
 .workspace-grid {
   display: grid;
-  grid-template-columns: minmax(380px, 0.94fr) minmax(0, 1.06fr);
+  grid-template-columns: minmax(320px, 0.92fr) minmax(360px, 1.08fr);
   gap: var(--ws-gap);
-  align-items: start;
+  align-content: start;
+  align-items: stretch;
 }
 .ws-col { display: flex; flex-direction: column; gap: var(--ws-gap); min-width: 0; min-height: 0; }
+/* A coluna da direita ocupa a mesma altura da esquerda: a lista de salas
+   cresce e o cartao do GitHub fecha a composicao na base. */
+.ws-col--right { display: grid; grid-template-rows: minmax(0, 1fr) auto; height: 0; min-height: 100%; }
+.ws-col--right .discover-panel { display: flex; flex-direction: column; min-height: 0; }
+.ws-col--right .active-rooms { flex: 1 1 auto; max-height: none; }
 
 
 /* Perfil */
@@ -306,7 +314,15 @@
   margin: 0 0 10px; font-size: 12px; font-weight: 600;
   color: var(--text-2); letter-spacing: 0;
 }
+.room-action--create {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 120px;
+  align-items: end;
+  gap: 0 10px;
+}
+.room-action--create h3 { grid-column: 1 / -1; }
 .create-fields { display: grid; grid-template-columns: minmax(0, 1fr) 84px; gap: 10px; }
+.room-action--create .create-btn { margin-top: 0; }
 .create-fields input[type="number"] { text-align: center; -moz-appearance: textfield; }
 .create-fields input[type="number"]::-webkit-outer-spin-button,
 .create-fields input[type="number"]::-webkit-inner-spin-button { -webkit-appearance: none; margin: 0; }
@@ -330,7 +346,7 @@
 .page-home .join-pill svg { width: 14px; height: 14px; }
 
 /* Feedback */
-.feedback-panel { display: flex; align-items: center; justify-content: space-between; gap: 14px; flex-wrap: wrap; min-height: 84px; }
+.feedback-panel { display: flex; align-items: center; justify-content: space-between; gap: 14px; flex-wrap: wrap; min-height: 76px; }
 .feedback-copy { min-width: 0; flex: 1 1 180px; }
 .feedback-title { margin: 0; font-size: 12.5px; font-weight: 600; color: var(--text-1); }
 .feedback-copy p { margin: 2px 0 0; font-size: 11.5px; line-height: 1.45; color: var(--text-3); }
@@ -356,7 +372,7 @@
   display: flex; flex-direction: column; gap: 4px;
   min-height: 0; max-height: 360px; overflow-y: auto;
 }
-.rooms-empty { display: flex; flex-direction: column; gap: 3px; padding: 8px 0 4px; }
+.rooms-empty { display: flex; flex-direction: column; gap: 3px; padding: 8px 0 4px; margin-block: auto; }
 .rooms-empty strong { font-size: 12.5px; font-weight: 600; color: var(--text-2); }
 .rooms-empty p { margin: 0; max-width: 62ch; font-size: 11.5px; line-height: 1.45; color: var(--text-3); }
 .rooms-list { display: flex; flex-direction: column; gap: 4px; }
@@ -385,30 +401,6 @@
 }
 .room-item-join { flex: none; }
 
-/* Ajustes rapidos */
-.quick-grid { display: grid; grid-template-columns: minmax(0, 1fr); gap: 6px; }
-.quick-tile {
-  display: flex; align-items: center; gap: 10px;
-  min-height: 52px;
-  padding: 10px 12px;
-  border: 1px solid var(--line-1);
-  border-radius: var(--radius);
-  background: var(--surface-2);
-  color: inherit; font: inherit; text-align: left; cursor: pointer;
-  transition: border-color 120ms ease, background 120ms ease;
-}
-.quick-tile:hover { border-color: var(--line-3); background: #1e1a28; }
-.quick-tile:focus-visible { outline: 2px solid var(--color-border-focus); outline-offset: 1px; }
-.quick-icon { flex: none; color: var(--text-3); }
-.quick-icon svg { width: 16px; height: 16px; display: block; }
-.quick-tile:hover .quick-icon { color: var(--accent-text); }
-.quick-copy { width: 100%; min-width: 0; display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 12px; }
-.quick-label { font-size: 12px; font-weight: 600; color: var(--text-1); }
-.quick-value {
-  font-size: 11px; color: var(--text-3); line-height: 1.35;
-  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
-  text-align: right;
-}
 
 /* ---------- Paginas internas ---------- */
 .page { width: 100%; max-width: 1040px; margin: 0 auto; }
@@ -422,7 +414,7 @@
 
 .settings-grid {
   display: grid; grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 12px; align-items: start;
+  gap: 12px; align-items: stretch;
 }
 .settings-block { display: flex; flex-direction: column; gap: 12px; }
 .settings-block--wide { grid-column: 1 / -1; }
@@ -543,7 +535,6 @@
 /* ---------- Ajustes por largura ---------- */
 @media (max-width: 1180px) {
   .page-home { --ws-pad: 20px; --panel-pad: 16px; }
-  .workspace-grid { grid-template-columns: minmax(360px, 0.94fr) minmax(0, 1.06fr); }
   .device-selectors { grid-template-columns: minmax(0, 1fr); gap: 10px; }
   .call-fields { grid-template-columns: 120px minmax(0, 1fr); }
 }
@@ -559,7 +550,6 @@
   .side-link.is-active::before { top: 8px; bottom: 8px; }
   .sidebar-foot { display: flex; justify-content: center; padding: 12px 0 0; }
   .sidebar-version { font-size: 10px; }
-  .workspace-grid { grid-template-columns: minmax(0, 1fr); }
   .settings-grid, .about-grid { grid-template-columns: minmax(0, 1fr); }
   .about-links { grid-column: 1; grid-row: auto; }
   .about-features { margin-top: 0; }
@@ -568,7 +558,6 @@
 
 @media (max-width: 760px) {
   .panel-head { flex-wrap: wrap; gap: 8px; }
-  .quick-grid { grid-template-columns: minmax(0, 1fr); }
   .device-selectors { grid-template-columns: minmax(0, 1fr); }
   .call-fields { grid-template-columns: minmax(0, 1fr); }
   .sound-row { align-items: flex-start; flex-direction: column; gap: 8px; }
@@ -579,6 +568,13 @@
 
 @media (max-width: 600px) {
   .page-home { --ws-pad: 14px; --ws-gap: 12px; --panel-pad: 14px; }
+  .workspace-grid { grid-template-columns: minmax(0, 1fr); }
+  .view-home { min-height: 0; justify-content: flex-start; }
+  .room-action--create { grid-template-columns: minmax(0, 1fr); }
+  .room-action--create h3 { grid-column: 1; }
+  .room-action--create .create-btn { margin-top: 10px; }
+  .join-row { grid-template-columns: minmax(0, 1fr); }
+  .join-row .btn { width: 100%; }
   .app-container { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr); }
   .sidebar {
     flex-direction: row; align-items: center; gap: 8px;
@@ -594,11 +590,27 @@
   .avatar-preview { width: 48px; height: 48px; font-size: 17px; }
   .identity-actions { margin-left: 58px; }
   .create-fields { grid-template-columns: minmax(0, 1fr) 72px; }
+  .feedback-panel { flex-direction: column; align-items: flex-start; }
+  .feedback-copy { flex: 1 1 auto; }
+  .github-btn { width: 100%; }
+  .page-home .build-signature { right: 10px; bottom: 3px; opacity: 0.32; }
+}
+
+/* A home se adapta pelo espaço útil depois da navegação e das margens. */
+@container (max-width: 819px) {
+  .workspace-grid { grid-template-columns: minmax(0, 1fr); }
+  .view-home { min-height: 0; justify-content: flex-start; }
+  .ws-col--right { display: flex; flex-direction: column; height: auto; min-height: 0; }
+  .ws-col--right .discover-panel { display: block; flex: none; }
+  .ws-col--right .active-rooms { flex: none; max-height: 360px; }
+}
+
+@container (max-width: 420px) {
+  .room-action--create { grid-template-columns: minmax(0, 1fr); }
+  .room-action--create h3 { grid-column: 1; }
+  .room-action--create .create-btn { margin-top: 10px; }
   .join-row { grid-template-columns: minmax(0, 1fr); }
   .join-row .btn { width: 100%; }
-  .feedback-panel { flex-direction: column; align-items: flex-start; }
-  .github-btn { width: 100%; }
-  .page-home .build-signature { display: none; }
 }
 
 /* Janelas baixas: menos respiro, mesma hierarquia */
@@ -607,7 +619,6 @@
   .sidebar { padding: 14px 12px 12px; }
   .sidebar-brand { margin-bottom: 16px; }
   .page-head { margin-bottom: 14px; }
-  .active-rooms { max-height: min(300px, 34vh); }
   .settings-block { gap: 10px; }
 }
 
@@ -632,5 +643,4 @@ body.is-compact.page-home .side-link.is-active svg { color: var(--text-2); }
 body.is-compact.page-home .side-link.is-active::before { display: none; }
 body.is-compact.page-home .switch-input:checked ~ .switch-track { background: var(--line-3); border-color: var(--line-3); }
 body.is-compact.page-home .switch-input:checked ~ .switch-track .switch-thumb { background: var(--text-1); }
-body.is-compact.page-home .quick-tile:hover .quick-icon { color: var(--text-2); }
 body.is-compact.page-home .discovery-meta[data-state="loading"] .discovery-dot { animation: none; opacity: 1; }

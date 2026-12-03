@@ -33,7 +33,7 @@ $prefsJson = json_encode(
 ) ?: '{}';
 
 // Versao exibida na barra lateral, na pagina Sobre e na assinatura da build.
-$version = (string) Config::get('app.version', '1.5.1');
+$version = (string) Config::get('app.version', '1.5.2');
 
 $repoUrl = 'https://github.com/kauap06/grape';
 $githubIssuesUrl = $repoUrl . '/issues';
@@ -131,7 +131,7 @@ autocomplete="nickname"
 <section class="panel rooms-panel" aria-labelledby="rooms-title">
 <h2 class="panel-title" id="rooms-title">Salas</h2>
 
-<div class="room-action">
+<div class="room-action room-action--create">
 <h3>Criar uma sala</h3>
 <div class="create-fields">
 <div class="form-group">
@@ -189,36 +189,6 @@ autocomplete="nickname"
 <p id="rooms-empty-detail">Crie uma sala neste computador ou peça o código a alguém na mesma rede.</p>
 </div>
 <div class="rooms-list" id="rooms-list" role="list" aria-label="Salas ativas na rede"></div>
-</div>
-</section>
-
-<section class="panel quick-panel" aria-labelledby="quick-title">
-<div class="panel-head">
-<h2 class="panel-title" id="quick-title">Ajustes rápidos</h2>
-<button type="button" class="link-btn link-btn--arrow" id="settings-btn-quick" aria-label="Abrir configurações">Configurações</button>
-</div>
-<div class="quick-grid">
-<button type="button" class="quick-tile" id="quick-video" data-setting="video">
-<span class="quick-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="2.8" y="6" width="12.8" height="12" rx="1.5"/><path d="m15.6 11 5-3.2v8.4l-5-3.2"/></svg></span>
-<span class="quick-copy">
-<span class="quick-label">Vídeo</span>
-<small class="quick-value" id="quick-video-value">Automático</small>
-</span>
-</button>
-<button type="button" class="quick-tile" id="quick-audio" data-setting="audio">
-<span class="quick-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="2.8" width="6" height="10.4" rx="3"/><path d="M5.8 11a6.2 6.2 0 0 0 12.4 0"/><path d="M12 17.2V21"/></svg></span>
-<span class="quick-copy">
-<span class="quick-label">Microfone</span>
-<small class="quick-value" id="quick-audio-value">Padrão do sistema</small>
-</span>
-</button>
-<button type="button" class="quick-tile" id="quick-camera" data-setting="camera">
-<span class="quick-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M21 18.5a1.5 1.5 0 0 1-1.5 1.5h-15A1.5 1.5 0 0 1 3 18.5v-9A1.5 1.5 0 0 1 4.5 8H7l1.8-2.5h6.4L17 8h2.5A1.5 1.5 0 0 1 21 9.5z"/><circle cx="12" cy="13" r="3.2"/></svg></span>
-<span class="quick-copy">
-<span class="quick-label">Câmera</span>
-<small class="quick-value" id="quick-camera-value">Padrão do sistema</small>
-</span>
-</button>
 </div>
 </section>
 
