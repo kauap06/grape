@@ -745,6 +745,15 @@ function playMedia(el) {
 // ============================================
 // Settings
 // ============================================
+function syncRangeProgress(input) {
+ if (!input) return;
+ const min = Number(input.min) || 0;
+ const max = Number(input.max) || 100;
+ const value = Number(input.value) || 0;
+ const progress = max > min ? ((value - min) / (max - min)) * 100 : 0;
+ input.style.setProperty('--range-progress', `${Math.max(0, Math.min(100, progress))}%`);
+}
+
 function loadSettings() {
   const saved = Storage.get('roomSettings', {});
   // Opcoes removidas de versoes antigas nao devem sobreviver no navegador.

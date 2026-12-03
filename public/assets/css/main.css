@@ -267,14 +267,27 @@ a:hover { color: #fff; }
   padding-right: 40px;
 }
 .form-range {
+  --range-progress: 50%;
   padding: 0;
   appearance: none;
   background: transparent;
+  border: 0;
+  box-shadow: none;
+}
+.form-range:focus,
+.form-range:focus-visible { outline: none; }
+.form-range:focus-visible::-webkit-slider-thumb {
+  box-shadow: 0 0 0 5px rgba(167, 112, 255, 0.32), 0 2px 8px rgba(0, 0, 0, 0.5);
+}
+.form-range:focus-visible::-moz-range-thumb {
+  box-shadow: 0 0 0 5px rgba(167, 112, 255, 0.32);
 }
 .form-range::-webkit-slider-runnable-track {
   height: 4px;
-  background: var(--color-border-default);
   border-radius: var(--radius-full);
+  background: linear-gradient(to right,
+    var(--accent) 0 var(--range-progress),
+    rgba(255, 255, 255, .12) var(--range-progress) 100%);
 }
 .form-range::-webkit-slider-thumb {
   appearance: none;
