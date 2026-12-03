@@ -33,7 +33,7 @@ $prefsJson = json_encode(
 ) ?: '{}';
 
 // Versao exibida na barra lateral, na pagina Sobre e na assinatura da build.
-$version = (string) Config::get('app.version', '1.5.0');
+$version = (string) Config::get('app.version', '1.5.1');
 
 $repoUrl = 'https://github.com/kauap06/grape';
 $githubIssuesUrl = $repoUrl . '/issues';
@@ -113,7 +113,7 @@ value="<?= htmlspecialchars($displayName) ?>"
 maxlength="20"
 autocomplete="nickname"
 >
-<button type="button" class="btn btn-secondary" id="save-profile-btn">Salvar</button>
+<button type="button" class="btn btn-primary" id="save-profile-btn">Salvar</button>
 </div>
 </div>
 </div>
@@ -156,22 +156,12 @@ autocomplete="nickname"
 <div class="join-row">
 <label for="invite-code" class="sr-only">Código ou link do convite</label>
 <input type="text" id="invite-code" class="form-input form-input-code" placeholder="Código ou link" maxlength="512" autocomplete="off" spellcheck="false">
-<button type="button" class="btn btn-secondary" id="join-room-btn">
+<button type="button" class="btn btn-secondary join-pill" id="join-room-btn">
 <span class="btn-label">Entrar</span>
+<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h13"/><path d="m13 6 6 6-6 6"/></svg>
 </button>
 </div>
 </div>
-</section>
-
-<section class="panel feedback-panel" aria-labelledby="feedback-title">
-<div class="feedback-copy">
-<h2 class="feedback-title" id="feedback-title">Encontrou um problema?</h2>
-<p>Conte o que aconteceu para a gente corrigir.</p>
-</div>
-<a class="btn btn-secondary btn-sm github-btn" href="<?= htmlspecialchars($githubIssuesUrl) ?>" target="_blank" rel="noopener noreferrer" aria-label="Reportar no GitHub (abre em uma nova aba)">
-<svg class="github-mark" viewBox="0 0 16 16" aria-hidden="true"><path fill="currentColor" fill-rule="evenodd" d="M8 0C3.58 0 0 3.64 0 8.13c0 3.59 2.29 6.63 5.47 7.71.4.07.55-.17.55-.39 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.59 1.23.83.72 1.22 1.87.88 2.33.67.07-.53.28-.88.51-1.08-1.78-.2-3.64-.9-3.64-4.01 0-.89.31-1.61.83-2.18-.08-.2-.36-1.02.08-2.12 0 0 .67-.22 2.2.82a7.4 7.4 0 0 1 2-.27c.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.52.57.83 1.29.83 2.18 0 3.12-1.87 3.81-3.65 4.01.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.01 8.01 0 0 0 16 8.13C16 3.64 12.42 0 8 0z"/></svg>
-Reportar no GitHub
-</a>
 </section>
 </div>
 
@@ -195,8 +185,8 @@ Reportar no GitHub
 
 <div class="active-rooms" id="active-rooms">
 <div class="rooms-empty" id="rooms-empty">
-<strong id="rooms-empty-title">Procurando salas</strong>
-<p id="rooms-empty-detail">Quando alguém criar uma sala por perto, ela aparece aqui.</p>
+<strong id="rooms-empty-title">Nenhuma sala por aqui</strong>
+<p id="rooms-empty-detail">Crie uma sala neste computador ou peça o código a alguém na mesma rede.</p>
 </div>
 <div class="rooms-list" id="rooms-list" role="list" aria-label="Salas ativas na rede"></div>
 </div>
@@ -230,6 +220,17 @@ Reportar no GitHub
 </span>
 </button>
 </div>
+</section>
+
+<section class="panel feedback-panel" aria-labelledby="feedback-title">
+<div class="feedback-copy">
+<h2 class="feedback-title" id="feedback-title">Encontrou um problema?</h2>
+<p>Conte o que aconteceu para a gente corrigir.</p>
+</div>
+<a class="btn btn-secondary btn-sm github-btn" href="<?= htmlspecialchars($githubIssuesUrl) ?>" target="_blank" rel="noopener noreferrer" aria-label="Reportar no GitHub (abre em uma nova aba)">
+<svg class="github-mark" viewBox="0 0 16 16" aria-hidden="true"><path fill="currentColor" fill-rule="evenodd" d="M8 0C3.58 0 0 3.64 0 8.13c0 3.59 2.29 6.63 5.47 7.71.4.07.55-.17.55-.39 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.59 1.23.83.72 1.22 1.87.88 2.33.67.07-.53.28-.88.51-1.08-1.78-.2-3.64-.9-3.64-4.01 0-.89.31-1.61.83-2.18-.08-.2-.36-1.02.08-2.12 0 0 .67-.22 2.2.82a7.4 7.4 0 0 1 2-.27c.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.52.57.83 1.29.83 2.18 0 3.12-1.87 3.81-3.65 4.01.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.01 8.01 0 0 0 16 8.13C16 3.64 12.42 0 8 0z"/></svg>
+Reportar no GitHub
+</a>
 </section>
 </div>
 </div>

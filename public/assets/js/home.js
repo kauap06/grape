@@ -291,12 +291,23 @@ function renderQuickSettings() {
   elements.quickVideoValue.textContent = qualityLabel + ' · ' + bitrateLabel;
   elements.quickVideoValue.title = 'Resolução e taxa de bits usadas nas chamadas';
 
-  const mic = elements.micSelect?.selectedOptions?.[0]?.textContent?.trim();
-  const camera = elements.cameraSelect?.selectedOptions?.[0]?.textContent?.trim();
+  const mic = friendlyDeviceLabel(elements.micSelect?.selectedOptions?.[0]?.textContent);
+  const camera = friendlyDeviceLabel(elements.cameraSelect?.selectedOptions?.[0]?.textContent);
   elements.quickAudioValue.textContent = mic || 'Padrão do sistema';
   elements.quickCameraValue.textContent = camera || 'Padrão do sistema';
   elements.quickAudioValue.title = elements.quickAudioValue.textContent;
   elements.quickCameraValue.title = elements.quickCameraValue.textContent;
+}
+
+// No resumo do inicio, mostra so o nome reconhecivel do aparelho. Os IDs
+// tecnicos que o Chromium as vezes anexa ao rotulo ficam nas Configuracoes.
+function friendlyDeviceLabel(label) {
+  if (!label) return '';
+  return label
+    .replace(/\s*\([0-9a-f]{4}:[0-9a-f]{4}\)\s*$/i, '')
+    .replace(/^(default|communications|padr[aã]o|comunica[cç][oõ]es)\s*[-–—:]\s*/i, '')
+    .replace(/\s+/g, ' ')
+    .trim();
 }
 
 
@@ -938,12 +949,11 @@ function renderDiscovery() {
   if (!searching && !online) {
     state = 'offline';
     metaText = network?.error || 'Descoberta indisponível nesta rede';
-    emptyTitle = 'Descoberta indisponível';
-    emptyDetail = 'Você ainda pode entrar com um código de convite.';
+    emptyTitle = 'Sem salas para mostrar';
+    emptyDetail = 'A descoberta não está disponível nesta rede. Entre com um código de convite.';
   } else if (!searching && online) {
     state = 'online';
-    const where = [network.label, network.host].filter(Boolean).join(' · ');
-    metaText = where ? 'Buscando em ' + where : 'Buscando na rede local';
+    metaText = 'Buscando na rede local';
     if (count === 0) {
       emptyTitle = 'Nenhuma sala por aqui';
       emptyDetail = 'Crie uma sala neste computador ou peça o código a alguém na mesma rede.';
