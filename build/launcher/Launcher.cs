@@ -27,6 +27,25 @@ namespace Grape.Launcher
         public static string Version { get { return BuildInfo.Version; } }
         public const string Title = "Grape";
         public const string LocalUrl = "https://localhost:8443/";
+
+        // O VERSION da instalação é a fonte de verdade quando existe. Isso evita
+        // que um inicializador antigo ofereça novamente a versão que já está
+        // instalada depois de uma atualização.
+        public static string ResolveInstalledVersion(string root)
+        {
+            try
+            {
+                string path = Path.Combine(root, "VERSION");
+                if (File.Exists(path))
+                {
+                    string value = File.ReadAllText(path, Encoding.UTF8).Trim();
+                    string normalized;
+                    if (UpdateVersions.TryNormalize(value, out normalized)) return normalized;
+                }
+            }
+            catch { }
+            return Version;
+        }
     }
 
     internal sealed class LauncherOptions

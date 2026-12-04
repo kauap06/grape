@@ -65,7 +65,7 @@ namespace Grape.Launcher
         public UpdateManager(string root)
         {
             _root = Path.GetFullPath(root).TrimEnd(Path.DirectorySeparatorChar);
-            _currentVersion = AppInfo.Version;
+            _currentVersion = AppInfo.ResolveInstalledVersion(_root);
             UpdateLog.Initialize("launcher-update.log");
             UpdateFiles.EnsureUpdateDirectories();
             try { _state = UpdateState.Load(); } catch { _state = null; }

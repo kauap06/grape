@@ -19,6 +19,13 @@ if (-not (Test-Path -LiteralPath $versionPath)) { throw "VERSION file not found:
 $version = (Get-Content -LiteralPath $versionPath -Raw).Trim()
 if ($version -notmatch '^\d+\.\d+\.\d+$') { throw "Invalid VERSION value: $version" }
 
+function Get-StableFileVersion {
+    param([string]$Path)
+    $value = (Get-Item -LiteralPath $Path).VersionInfo.FileVersion
+    if ($value -match '^(\d+\.\d+\.\d+)') { return $Matches[1] }
+    return ''
+}
+
 $exe = Join-Path $root 'Grape.exe'
 $updater = Join-Path $root 'GrapeUpdater.exe'
 $core = Join-Path $root 'Microsoft.Web.WebView2.Core.dll'
@@ -34,9 +41,22 @@ if (-not (Test-Path -LiteralPath (Join-Path $fixedRuntime 'msedgewebview2.exe'))
 $php = Join-Path $root 'portable\php\php.exe'
 $composer = Join-Path $root 'portable\composer\composer.phar'
 
-if (-not (Test-Path -LiteralPath $exe) -or -not (Test-Path -LiteralPath $updater) -or -not (Test-Path -LiteralPath $core) -or -not (Test-Path -LiteralPath $winforms) -or -not (Test-Path -LiteralPath $loader)) {
-    Write-Host "  shell compilado ausente; compilando o inicializador e o atualizador"
+$shellMissing = -not (Test-Path -LiteralPath $exe) -or -not (Test-Path -LiteralPath $updater) -or -not (Test-Path -LiteralPath $core) -or -not (Test-Path -LiteralPath $winforms) -or -not (Test-Path -LiteralPath $loader)
+$shellStale = $false
+if (-not $shellMissing) {
+    foreach ($binary in @($exe, $updater)) {
+        if ((Get-StableFileVersion $binary) -ne $version) { $shellStale = $true }
+    }
+}
+if ($shellMissing -or $shellStale) {
+    Write-Host "  shell compilado ausente ou desatualizado; compilando o inicializador e o atualizador"
     & (Join-Path $root 'build\build.ps1')
+}
+foreach ($binary in @($exe, $updater)) {
+    $binaryVersion = Get-StableFileVersion $binary
+    if ($binaryVersion -ne $version) {
+        throw "O binário $(Split-Path -Leaf $binary) está na versão '$binaryVersion', mas VERSION é '$version'. Recompile com build\build.ps1."
+    }
 }
 
 foreach ($required in @($exe, $updater, $core, $winforms, $loader, $php, $composer)) {
@@ -178,6 +198,14 @@ $requiredPackageFiles = @(
 foreach ($relative in $requiredPackageFiles) {
     if (-not (Test-Path -LiteralPath (Join-Path $Destination $relative))) {
         throw "The package is missing a required file: $relative"
+    }
+}
+
+foreach ($binary in @('Grape.exe', 'GrapeUpdater.exe')) {
+    $packagedBinary = Join-Path $Destination $binary
+    $packagedVersion = Get-StableFileVersion $packagedBinary
+    if ($packagedVersion -ne $version) {
+        throw "O pacote contém $binary na versão '$packagedVersion', mas esperava '$version'."
     }
 }
 
