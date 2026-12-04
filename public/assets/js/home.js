@@ -179,6 +179,7 @@ function setupEventListeners() {
   elements.videoQuality?.addEventListener('change', persistVideoPreferences);
   elements.maxBitrate?.addEventListener('input', updateBitrateLabel);
   elements.maxBitrate?.addEventListener('change', persistVideoPreferences);
+  setupParticipantStepper();
   elements.testMediaBtn?.addEventListener('click', testMediaDevices);
   // Hotplug: atualiza a lista e os seletores sem recarregar a pagina.
   Devices.subscribe(() => loadDevices());
@@ -280,6 +281,7 @@ function loadPreferences() {
  const bitrate = Number(ui.maxBitrate) || 2500;
  elements.maxBitrate.value = String(bitrate);
  updateBitrateLabel();
+ updateRangeProgress(elements.maxBitrate);
 
  // Update avatar preview
   updateAvatarPreview();
@@ -565,6 +567,66 @@ function persistDevices() {
     micId: elements.micSelect.value || null,
     speakerId: elements.speakerSelect.value || null
   });
+}
+
+// Setas do campo "Pessoas": somam/subtraem respeitando os limites do input.
+function setupParticipantStepper() {
+  const input = elements.maxParticipants;
+  const stepper = input?.closest('.number-stepper');
+  if (!input || !stepper) return;
+
+  const buttons = Array.from(stepper.querySelectorAll('.stepper-btn'));
+  const limits = () => ({
+    min: Number(input.min) || 0,
+    max: Number(input.max) || Number.MAX_SAFE_INTEGER,
+  });
+
+  const syncButtons = () => {
+    const { min, max } = limits();
+    const value = Number(input.value);
+    for (const button of buttons) {
+      const step = Number(button.dataset.step) || 0;
+      const next = value + step;
+      button.disabled = !Number.isFinite(value) || next < min || next > max;
+    }
+  };
+
+  const applyStep = (delta) => {
+    const { min, max } = limits();
+    const current = Number(input.value);
+    const next = Math.min(max, Math.max(min, (Number.isFinite(current) ? current : min) + delta));
+    if (next === current) return;
+    input.value = String(next);
+    input.dispatchEvent(new Event('input', { bubbles: true }));
+    input.dispatchEvent(new Event('change', { bubbles: true }));
+    syncButtons();
+  };
+
+  stepper.addEventListener('click', (event) => {
+    const button = event.target.closest('.stepper-btn');
+    if (!button || button.disabled) return;
+    applyStep(Number(button.dataset.step) || 0);
+    input.focus();
+  });
+
+  // Teclado: as setas também ajustam o campo quando ele está em foco.
+  input.addEventListener('keydown', (event) => {
+    if (event.key !== 'ArrowUp' && event.key !== 'ArrowDown') return;
+    event.preventDefault();
+    applyStep(event.key === 'ArrowUp' ? 1 : -1);
+  });
+
+  input.addEventListener('input', syncButtons);
+  input.addEventListener('change', syncButtons);
+  input.addEventListener('blur', () => {
+    const { min, max } = limits();
+    const value = Number(input.value);
+    const next = Math.min(max, Math.max(min, Number.isFinite(value) ? Math.round(value) : min));
+    if (String(next) !== input.value) input.value = String(next);
+    syncButtons();
+  });
+
+  syncButtons();
 }
 
 function updateRangeProgress(input) {

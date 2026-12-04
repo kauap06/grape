@@ -157,6 +157,12 @@ class SignalingServer implements MessageComponentInterface
                 case 'admin-mute-all':
                     $this->handleAdminMuteAll($from);
                     break;
+                case 'transfer-host':
+                    $this->handleTransferHost($from, $payload);
+                    break;
+                case 'rename-room':
+                    $this->handleRenameRoom($from, $payload);
+                    break;
                 default:
                     $this->sendError($from, 'UNKNOWN_TYPE', 'Mensagem não suportada');
             }
@@ -655,8 +661,7 @@ class SignalingServer implements MessageComponentInterface
 
             case 'host-mute':
                 if ($current === self::MUTE_SELF) {
-                    return $this->muteReject($roomId, $targetSession, 'SELF_MUTED',
-                        'O participante se silenciou; só ele pode ativar');
+                    return $this->muteReject($roomId, $targetSession, 'SELF_MUTED', 'Ação não permitida');
                 }
                 if ($current === self::MUTE_UNMUTED) {
                     $next = self::MUTE_HOST;
@@ -666,8 +671,7 @@ class SignalingServer implements MessageComponentInterface
 
             case 'host-unmute':
                 if ($current === self::MUTE_SELF) {
-                    return $this->muteReject($roomId, $targetSession, 'SELF_MUTED',
-                        'O participante se silenciou; só ele pode ativar');
+                    return $this->muteReject($roomId, $targetSession, 'SELF_MUTED', 'Ação não permitida');
                 }
                 if ($current === self::MUTE_HOST) {
                     $next = self::MUTE_UNMUTED;
@@ -995,6 +999,110 @@ class SignalingServer implements MessageComponentInterface
             'payload' => ['by' => $hostSession, 'count' => $muted],
         ]);
         error_log("Host silenciou {$muted} participante(s) na sala {$roomId}");
+    }
+
+    /**
+     * Transfere o papel de host para outro participante presente na sala.
+     *
+     * A autoridade vem de rooms.creator_session_id; a troca e persistida e
+     * refletida em todas as conexoes abertas, para que o novo host receba os
+     * controles de moderacao e o antigo os perca na mesma hora.
+     */
+    protected function handleTransferHost(ConnectionInterface $from, array $payload): void
+    {
+        $roomId = $this->requireHost($from);
+        if ($roomId === null) {
+            return;
+        }
+
+        $fromSession = (string) $this->connectionInfo[$from->resourceId]['session_id'];
+        $targetSession = trim((string) ($payload['target_session_id'] ?? ''));
+        if ($targetSession === '' || hash_equals($fromSession, $targetSession)) {
+            $this->sendError($from, 'INVALID_TARGET', 'Escolha outra pessoa para ser host');
+            return;
+        }
+
+        $targetConn = $this->findConnectionBySession($roomId, $targetSession);
+        if (!$targetConn) {
+            $this->sendError($from, 'TARGET_OFFLINE', 'Essa pessoa não está na sala');
+            return;
+        }
+
+        try {
+            $room = Room::findById($roomId);
+            $room->update(['creator_session_id' => $targetSession]);
+        } catch (\Throwable $e) {
+            error_log("Falha ao transferir host da sala {$roomId}: " . $e->getMessage());
+            $this->sendError($from, 'SERVER_ERROR', 'Não foi possível transferir o host');
+            return;
+        }
+
+        // Atualiza o cache de autoridade de cada conexao da sala.
+        foreach ($this->roomConnections[$roomId] ?? [] as $conn) {
+            $info = $this->connectionInfo[$conn->resourceId] ?? null;
+            if (!$info) {
+                continue;
+            }
+            $this->connectionInfo[$conn->resourceId]['is_host'] =
+                $info['session_id'] === $targetSession;
+        }
+
+        $displayName = '';
+        $participant = Participant::findByRoomAndSession($roomId, $targetSession);
+        if ($participant) {
+            $displayName = $participant->displayName;
+        }
+
+        $this->broadcastToRoom($roomId, [
+            'type' => 'host-changed',
+            'payload' => [
+                'creator_session_id' => $targetSession,
+                'previous_session_id' => $fromSession,
+                'display_name' => $displayName,
+            ],
+        ]);
+
+        error_log("Host da sala {$roomId} transferido de {$fromSession} para {$targetSession}");
+    }
+
+    /**
+     * Renomeia a sala (somente host) e avisa todos que estao nela.
+     */
+    protected function handleRenameRoom(ConnectionInterface $from, array $payload): void
+    {
+        $roomId = $this->requireHost($from);
+        if ($roomId === null) {
+            return;
+        }
+
+        $name = preg_replace('/\s+/u', ' ', trim((string) ($payload['name'] ?? ''))) ?? '';
+        $name = mb_substr($name, 0, 100, 'UTF-8');
+        if ($name === '') {
+            $this->sendError($from, 'INVALID_NAME', 'Digite um nome para a sala');
+            return;
+        }
+
+        try {
+            $room = Room::findById($roomId);
+            if ($room->name === $name) {
+                $this->send($from, ['type' => 'room-renamed', 'payload' => ['name' => $name]]);
+                return;
+            }
+            $room->update(['name' => $name]);
+        } catch (\Throwable $e) {
+            error_log("Falha ao renomear a sala {$roomId}: " . $e->getMessage());
+            $this->sendError($from, 'SERVER_ERROR', 'Não foi possível renomear a sala');
+            return;
+        }
+
+        $this->broadcastToRoom($roomId, [
+            'type' => 'room-renamed',
+            'payload' => [
+                'name' => $name,
+                'by' => (string) $this->connectionInfo[$from->resourceId]['session_id'],
+            ],
+        ]);
+        error_log("Sala {$roomId} renomeada para {$name}");
     }
 
     protected function handlePing(ConnectionInterface $from): void

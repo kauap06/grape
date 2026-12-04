@@ -33,7 +33,7 @@ $prefsJson = json_encode(
 ) ?: '{}';
 
 // Versao exibida na barra lateral, na pagina Sobre e na assinatura da build.
-$version = (string) Config::get('app.version', '2.0.0');
+$version = (string) Config::get('app.version', '2.1.0');
 
 $repoUrl = 'https://github.com/kauap06/grape';
 $githubIssuesUrl = $repoUrl . '/issues';
@@ -145,7 +145,17 @@ autocomplete="nickname"
 </div>
 <div class="form-group form-group--count">
 <label for="max-participants" class="field-label">Pessoas</label>
-<input type="number" id="max-participants" class="form-input" value="8" min="2" max="10" title="Entre 2 e 10 pessoas">
+<div class="number-stepper">
+<input type="number" id="max-participants" class="form-input" value="8" min="2" max="10" inputmode="numeric">
+<div class="stepper-arrows">
+<button type="button" class="stepper-btn" data-step="1" aria-label="Aumentar pessoas" title="Aumentar">
+<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 15 6-6 6 6"/></svg>
+</button>
+<button type="button" class="stepper-btn" data-step="-1" aria-label="Diminuir pessoas" title="Diminuir">
+<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>
+</button>
+</div>
+</div>
 </div>
 </div>
 <button type="button" class="btn btn-primary create-btn" id="create-room-btn">

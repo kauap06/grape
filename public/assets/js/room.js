@@ -29,7 +29,9 @@ const ICONS = {
   volumeOff: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><line x1="23" y1="9" x2="17" y2="15"/><line x1="17" y1="9" x2="23" y2="15"/></svg>',
   headphonesOff: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 14v-2a9 9 0 0 1 14.5-7.1M21 12v2"/><path d="M21 15a2 2 0 0 1-2 2h-1a1 1 0 0 1-1-1v-3a1 1 0 0 1 1-1h3v3zM3 15a2 2 0 0 0 2 2h1a1 1 0 0 0 1-1v-3a1 1 0 0 0-1-1H3v3z"/><line x1="1" y1="1" x2="23" y2="23"/></svg>',
   volume: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><path d="M19.07 4.93a10 10 0 0 1 0 14.14M15.54 8.46a5 5 0 0 1 0 7.07"/></svg>',
-  close: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>'
+  close: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>',
+  personRemove: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 21v-2a4 4 0 0 0-4-4H7a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><line x1="16" y1="8.5" x2="22" y2="14.5"/><line x1="22" y1="8.5" x2="16" y2="14.5"/></svg>',
+  crown: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m2.5 7 4.5 3.5L12 4l5 6.5L21.5 7 19 19H5L2.5 7z"/><path d="M5 22h14"/></svg>'
 };
 
 // ============================================
@@ -406,7 +408,6 @@ function cacheElements() {
   elements.sideTabs = document.querySelectorAll('.side-tab');
   elements.panelPeople = $('panel-people');
   elements.panelChat = $('panel-chat');
-  elements.participantCount = $('participant-count-value');
   elements.participantsList = $('participants-list');
   elements.roomCode = $('room-code');
 
@@ -499,8 +500,21 @@ function cacheElements() {
   elements.profilePhotoRemove = $('profile-photo-remove');
   elements.profilePhotoInput = $('profile-photo-input');
   elements.muteAllBtn = $('mute-all-btn');
+  elements.settingsTabRoom = $('settings-tab-room');
+  elements.settingsPanelRoom = $('settings-panel-room');
+  elements.roomSettingsName = $('room-settings-name');
 
   if (elements.roomName) elements.roomName.textContent = state.roomName;
+}
+
+// Preenche o trilho do range conforme o valor atual (trilho roxo até o polegar).
+function updateRangeProgress(input) {
+  if (!input) return;
+  const min = Number(input.min) || 0;
+  const max = Number(input.max) || 100;
+  const value = Number(input.value) || min;
+  const progress = max > min ? ((value - min) / (max - min)) * 100 : 0;
+  input.style.setProperty('--range-progress', progress + '%');
 }
 
 function setupEventListeners() {
@@ -633,6 +647,7 @@ function setupEventListeners() {
   elements.muteAllBtn?.addEventListener('click', () => sendWebSocketMessage('admin-mute-all', {}));
   elements.maxBitrate?.addEventListener('input', (e) => {
     if (elements.maxBitrateValue) elements.maxBitrateValue.textContent = `${e.target.value} kbps`;
+    updateRangeProgress(elements.maxBitrate);
   });
   // Window events
   window.addEventListener('beforeunload', cleanup);
@@ -767,6 +782,7 @@ function loadSettings() {
   if (elements.videoQuality) elements.videoQuality.value = state.settings.videoQuality;
   if (elements.maxBitrate) elements.maxBitrate.value = state.settings.maxBitrate;
   if (elements.maxBitrateValue) elements.maxBitrateValue.textContent = `${state.settings.maxBitrate} kbps`;
+  updateRangeProgress(elements.maxBitrate);
   if (elements.frameRate) elements.frameRate.value = state.settings.frameRate;
   refreshMediaDevices();
 }
@@ -1121,7 +1137,7 @@ async function chooseQuickDevice(kind, deviceId) {
   await refreshMediaDevices();
   updateDeviceButtons();
   if (!active) {
-    Toast.info(`${meta.title} preferido: ${label}. Ligue ${kind === 'audio' ? 'o microfone' : 'a câmera'} para usar.`);
+    Toast.info(`${meta.title} preferido: ${label}`);
   } else {
     Toast.success(`${meta.title} alterado para ${label}`);
   }
@@ -1152,9 +1168,26 @@ let profilePhotoRevision = 0;
 
 function openSettings(tab = 'profile') {
   resetProfileDraft();
-  switchSettingsTab(tab);
+  updateRoomSettingsAccess();
+  if (elements.roomSettingsName) elements.roomSettingsName.value = state.roomName;
+  switchSettingsTab(tab === 'room' && !state.isHost ? 'profile' : tab);
   refreshMediaDevices();
   Modal.open('settings-modal');
+}
+
+// A aba "Sala" so existe para o host. Se o host mudar com o modal aberto,
+// a selecao volta para o perfil em vez de deixar um painel orfao na tela.
+function updateRoomSettingsAccess() {
+  const canEdit = state.isHost;
+  if (elements.settingsTabRoom) {
+    elements.settingsTabRoom.hidden = !canEdit;
+    elements.settingsTabRoom.setAttribute('aria-hidden', String(!canEdit));
+  }
+  if (!canEdit) {
+    const active = Array.from(elements.settingsTabs || [])
+      .find(tab => tab.classList.contains('active'));
+    if (active?.dataset.tab === 'room') switchSettingsTab('profile');
+  }
 }
 
 function switchSettingsTab(name) {
@@ -1291,8 +1324,57 @@ function handleProfileUpdated(payload) {
   renderAll();
 }
 
+// O servidor transferiu o host: todos atualizam o cracha e os controles.
+function handleHostChanged(payload) {
+  const target = String(payload?.creator_session_id || '');
+  if (!target) return;
+  const previous = state.hostSessionId;
+  state.hostSessionId = target;
+  state.isHost = target === state.sessionId;
+  document.body.classList.toggle('is-host', state.isHost);
+  renderAdminControls();
+  renderParticipants();
+
+  if (state.isHost) {
+    updateRoomSettingsAccess();
+    if (elements.roomSettingsName) elements.roomSettingsName.value = state.roomName;
+    Toast.success('Você agora é o host');
+  } else if (previous === state.sessionId) {
+    Toast.info('Host transferido');
+  } else if (payload?.display_name) {
+    Toast.info(`${escapeHtml(payload.display_name)} agora é o host`);
+  }
+}
+
+function handleRoomRenamed(payload) {
+  const name = String(payload?.name || '').trim();
+  if (!name) return;
+  state.roomName = name;
+  if (elements.roomName) elements.roomName.textContent = name;
+  if (elements.roomSettingsName && !elements.roomSettingsName.matches(':focus')) {
+    elements.roomSettingsName.value = name;
+  }
+  document.title = `${name} - Grape`;
+  if (payload?.by && payload.by !== state.sessionId) Toast.info('Sala renomeada');
+}
+
 async function saveSettings() {
   if (!applyProfileChanges()) return;
+
+  // Nome da sala: so o host edita, e o vazio nunca apaga o nome atual.
+  let nextRoomName = '';
+  if (state.isHost && elements.roomSettingsName) {
+    nextRoomName = (elements.roomSettingsName.value || '')
+      .replace(/\s+/g, ' ')
+      .trim()
+      .slice(0, 100);
+    if (!nextRoomName) {
+      switchSettingsTab('room');
+      Toast.error('Digite um nome para a sala');
+      elements.roomSettingsName.focus();
+      return;
+    }
+  }
 
   const previousDevices = Storage.get('devices', {});
   state.settings = {
@@ -1309,6 +1391,9 @@ async function saveSettings() {
   };
   Storage.set('roomSettings', state.settings);
   Storage.set('devices', nextDevices);
+  if (state.isHost && nextRoomName && nextRoomName !== state.roomName) {
+    sendWebSocketMessage('rename-room', { name: nextRoomName });
+  }
   Modal.close('settings-modal');
 
   applyVideoConstraints();
@@ -1538,6 +1623,12 @@ function handleWebSocketMessage(message) {
       state.isLocked = message.payload?.locked === true;
       renderAdminControls();
       Toast.info(state.isLocked ? 'Sala trancada' : 'Sala destrancada');
+      break;
+    case 'host-changed':
+      handleHostChanged(message.payload);
+      break;
+    case 'room-renamed':
+      handleRoomRenamed(message.payload);
       break;
   }
 }
@@ -3035,8 +3126,8 @@ function updateMultiButton() {
   btn.classList.toggle('is-active', active);
   btn.setAttribute('aria-pressed', String(active));
   const label = multi.created
-    ? (active ? 'Várias telas' : 'Abrir Várias telas')
-    : 'Ver várias telas ao mesmo tempo';
+    ? (active ? 'Fechar Multistream' : 'Abrir Multistream')
+    : 'Ver todas as telas ao mesmo tempo';
   btn.title = label;
   btn.setAttribute('aria-label', label);
 }
@@ -3066,7 +3157,7 @@ function updateMultiAddButton() {
 
   const full = state.view.multi.participants.length >= MULTI_MAX_SCREENS;
   const tip = full
-    ? `Máximo de ${MULTI_MAX_SCREENS} telas em Várias telas`
+    ? `Limite de ${MULTI_MAX_SCREENS} telas no Multistream`
     : 'Adicionar tela';
   btn.disabled = full;
   btn.setAttribute('aria-disabled', String(full));
@@ -3135,7 +3226,7 @@ function selectMultiParticipant(sessionId) {
   if (multi.participants.includes(sessionId)) return;
   if (multi.participants.length >= MULTI_MAX_SCREENS) {
     multi.pickerOpen = false;
-    Toast.info(`Máximo de ${MULTI_MAX_SCREENS} telas em Várias telas`);
+    Toast.info(`Limite de ${MULTI_MAX_SCREENS} telas no Multistream`);
     renderStage();
     return;
   }
@@ -3650,7 +3741,7 @@ function releaseMultiMedia() {
 
 function renderMultiHeader() {
   const ids = state.view.multi.participants.filter(id => state.participants.has(id));
-  elements.viewingName.textContent = 'Várias telas';
+  elements.viewingName.textContent = 'Multistream';
   const sig = ids.map(id => {
     const p = state.participants.get(id);
     return `${id}:${p.display_name || ''}:${(p.avatar_data || '').length}`;
@@ -4041,6 +4132,7 @@ function renderAdminControls() {
   if (elements.muteAllBtn) {
     elements.muteAllBtn.hidden = !state.isHost || state.participants.size < 2;
   }
+  updateRoomSettingsAccess();
 }
 
 
@@ -4282,7 +4374,6 @@ function refreshVisibleMarquees() {
 function renderParticipants() {
   if (!elements.participantsList) return;
 
-  elements.participantCount.textContent = state.participants.size;
 
   elements.participantsList.innerHTML = state.order.map(id => {
     const p = state.participants.get(id);
@@ -4323,7 +4414,7 @@ function renderParticipants() {
       : flags.deafened ? 'Áudio desligado'
       : flags.mic ? 'Microfone ligado'
       : alvoMuteState === 'HOST_MUTED' ? 'Silenciado pelo host'
-      : alvoMuteState === 'SELF_MUTED' ? 'Silenciado pelo participante'
+      : alvoMuteState === 'SELF_MUTED' ? 'Sem áudio'
       : 'Microfone desligado';
 
     const audioActive = state.audioActive.has(id);
@@ -4372,20 +4463,21 @@ function openPersonMenu(sessionId, anchor) {
       ? `<button role="menuitem" data-act="unmute">${ICONS.volume}Voltar a ouvir</button>`
       : `<button role="menuitem" data-act="mute">${ICONS.volumeOff}Silenciar para mim</button>`);
   }
-    if (state.isHost) {
+    if (state.isHost && !isSelf) {
       // Só o mute de origem HOST pode ser desfeito pelo host. SELF_MUTED
       // pertence ao participante: a opção aparece desabilitada.
       const alvo = state.participants.get(sessionId);
       const alvoMute = alvo?.mute_state ?? alvo?.metadata?.mute_state ?? 'UNMUTED';
       if (alvoMute === 'SELF_MUTED') {
-        items.push(`<button role="menuitem" data-act="admin-mute" disabled>${ICONS.micOff}Silenciado pelo participante</button>`);
+        items.push(`<button role="menuitem" data-act="admin-mute" disabled>${ICONS.micOff}Sem áudio</button>`);
       } else if (alvoMute === 'HOST_MUTED') {
         items.push(`<button role="menuitem" data-act="admin-mute">${ICONS.mic}Ativar microfone</button>`);
       } else {
         items.push(`<button role="menuitem" data-act="admin-mute">${ICONS.micOff}Silenciar microfone</button>`);
       }
       items.push(`<button role="menuitem" data-act="admin-camera" ${flags.camera ? '' : 'disabled'}>${ICONS.camera}Desligar câmera</button>`);
-      items.push(`<button role="menuitem" data-act="admin-kick">${ICONS.headphonesOff}Remover</button>`);
+      items.push(`<button role="menuitem" data-act="transfer-host">${ICONS.crown}Transferir host</button>`);
+      items.push(`<button role="menuitem" data-act="admin-kick">${ICONS.personRemove}Remover</button>`);
     }
   elements.personMenu.innerHTML = items.join('');
   elements.personMenu.hidden = false;
@@ -4421,6 +4513,10 @@ function handleMenuClick(e) {
 
   if (act === 'admin-kick') {
     sendWebSocketMessage('admin-kick', { target_session_id: id });
+    return;
+  }
+  if (act === 'transfer-host') {
+    sendWebSocketMessage('transfer-host', { target_session_id: id });
     return;
   }
   if (act === 'admin-camera') {

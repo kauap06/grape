@@ -136,7 +136,8 @@ class Room
 
     public function update(array $data): bool
     {
-        $allowed = ['name', 'max_participants', 'settings', 'expires_at', 'is_active', 'is_locked'];
+        // creator_session_id entra aqui porque o host pode transferir o papel.
+        $allowed = ['name', 'max_participants', 'settings', 'expires_at', 'is_active', 'is_locked', 'creator_session_id'];
         $fields = [];
         $values = [];
 

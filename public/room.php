@@ -81,6 +81,9 @@ $prefsJson = json_encode(
             <header class="side-head">
                 <div class="call-info">
                     <div class="call-title-row">
+                        <span class="room-people-icon" aria-hidden="true">
+                            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.87M16 3.13a4 4 0 0 1 0 7.75"/></svg>
+                        </span>
                         <h1 class="call-name" id="room-name"><?= htmlspecialchars($room->name) ?></h1>
                         <button type="button" class="room-code" id="room-code" title="Copiar código da sala" aria-label="Copiar código da sala">
                             <span id="room-code-text"><?= htmlspecialchars($room->inviteCode) ?></span>
@@ -100,7 +103,7 @@ $prefsJson = json_encode(
             <div class="side-tabs" role="tablist" aria-label="Painel lateral">
                 <button class="side-tab active" role="tab" id="tab-people" data-panel="people" aria-selected="true" aria-controls="panel-people">
                     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.87M16 3.13a4 4 0 0 1 0 7.75"/></svg>
-                    <span>Membros (<span id="participant-count-value">0</span>)</span>
+                    <span>Membros</span>
                 </button>
                 <button class="side-tab" role="tab" id="tab-chat" data-panel="chat" aria-selected="false" aria-controls="panel-chat">
                     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>
@@ -141,6 +144,10 @@ $prefsJson = json_encode(
                 </div>
 
                 <div class="view-tabs" id="view-tabs" role="tablist" aria-label="O que ver">
+                    <button class="view-tab" role="tab" id="view-tab-grid" data-view="grid" aria-selected="false" aria-label="Todos" title="Ver todos">
+                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/></svg>
+                        <span class="view-tab-label">Todos</span>
+                    </button>
                     <button class="view-tab" role="tab" id="view-tab-camera" data-view="camera" aria-selected="true" aria-label="Vídeo">
                         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M23 7l-7 5 7 5V7z"/><rect x="1" y="5" width="15" height="14" rx="2"/></svg>
                         <span class="view-tab-label">Vídeo</span>
@@ -151,29 +158,30 @@ $prefsJson = json_encode(
                         <span class="view-tab-label">Tela</span>
                         <i class="live-pip" aria-hidden="true"></i>
                     </button>
-                    <button class="view-tab" role="tab" id="view-tab-grid" data-view="grid" aria-selected="false" aria-label="Todos" title="Ver todos">
-                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/></svg>
-                        <span class="view-tab-label">Todos</span>
-                    </button>
-                    <!-- Aba do Várias telas: só existe depois que o usuário
+                    <!-- Aba do Multistream: só existe depois que o usuário
                          adiciona a primeira tela extra ao workspace. -->
                     <div class="multi-tab-slot" id="multi-tab-slot" role="presentation" hidden>
-                        <button class="view-tab" role="tab" id="view-tab-multi" data-view="multi" aria-selected="false" title="Várias telas" aria-label="Várias telas">
+                        <button class="view-tab" role="tab" id="view-tab-multi" data-view="multi" aria-selected="false" title="Multistream" aria-label="Multistream">
                             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="4" width="9" height="16" rx="2"/><rect x="13" y="4" width="9" height="16" rx="2"/></svg>
-                            <span class="view-tab-label">Várias telas</span>
+                            <span class="view-tab-label">Multistream</span>
                         </button>
-                        <button type="button" class="multi-tab-close" id="multi-tab-close" aria-label="Fechar Várias telas" title="Fechar Várias telas">
+                        <button type="button" class="multi-tab-close" id="multi-tab-close" aria-label="Fechar Multistream" title="Fechar Multistream">
                             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
                         </button>
                     </div>
                 </div>
 
                 <div class="stage-actions">
-                    <button class="multi-btn" id="multi-btn" type="button" title="Ver várias telas ao mesmo tempo" aria-label="Ver várias telas ao mesmo tempo" aria-pressed="false" hidden>
+                    <button class="multi-btn" id="multi-btn" type="button" title="Abrir Multistream" aria-label="Abrir Multistream" aria-pressed="false" hidden>
                         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="4" width="9" height="16" rx="2"/><rect x="13" y="4" width="9" height="16" rx="2"/></svg>
                     </button>
                     <button class="icon-btn" id="fullscreen-btn" aria-label="Tela cheia" title="Tela cheia (F)">
-                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 3h6v6M9 21H3v-6M21 3l-7 7M3 21l7-7"/></svg>
+                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                            <path d="M9 4H5.7A1.7 1.7 0 0 0 4 5.7V9"/>
+                            <path d="M15 4h3.3A1.7 1.7 0 0 1 20 5.7V9"/>
+                            <path d="M20 15v3.3a1.7 1.7 0 0 1-1.7 1.7H15"/>
+                            <path d="M9 20H5.7A1.7 1.7 0 0 1 4 18.3V15"/>
+                        </svg>
                     </button>
                 </div>
             </header>
@@ -197,10 +205,10 @@ $prefsJson = json_encode(
                     <span class="pane-tag">Tela</span>
                 </div>
 
-                <!-- Várias telas: grade dinâmica, no máximo quatro telas. -->
-                <div class="multi-grid" id="multi-grid" aria-label="Várias telas"></div>
+                <!-- Multistream: grade dinâmica, no máximo quatro telas. -->
+                <div class="multi-grid" id="multi-grid" aria-label="Multistream"></div>
                 <div class="multi-empty" id="multi-empty" hidden>
-                    <strong>Nenhuma tela em Várias telas</strong>
+                    <strong>Nenhuma tela em Multistream</strong>
                     <span>Use “Adicionar tela” para escolher uma transmissão.</span>
                 </div>
                 <span class="multi-add-wrap" id="multi-add-wrap" hidden>
@@ -211,6 +219,7 @@ $prefsJson = json_encode(
                             <line x1="19" y1="12" x2="19" y2="20"/>
                             <line x1="15" y1="16" x2="23" y2="16"/>
                         </svg>
+                        <span class="multi-add-label">Adicionar tela</span>
                     </button>
                 </span>
                 <div class="multi-picker" id="multi-picker" role="dialog" aria-label="Adicionar tela" hidden>
@@ -316,6 +325,10 @@ $prefsJson = json_encode(
                         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="3" width="20" height="14" rx="2"/><path d="M8 21h8M12 17v4"/></svg>
                         <span>Vídeo</span>
                     </button>
+                    <button type="button" class="settings-tab" role="tab" id="settings-tab-room" data-tab="room" aria-selected="false" aria-controls="settings-panel-room" hidden>
+                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 11.5 12 4l9 7.5"/><path d="M5.5 10v10h13V10"/><path d="M10 20v-5h4v5"/></svg>
+                        <span>Sala</span>
+                    </button>
                 </div>
 
                 <div class="modal-body settings-body">
@@ -340,7 +353,6 @@ $prefsJson = json_encode(
                                 </button>
                                 <button type="button" class="btn btn-ghost btn-sm" id="profile-photo-remove" hidden>Remover foto</button>
                             </div>
-                            <p class="field-hint">Até 5 MB. A mudança aparece para todos ao salvar.</p>
                         </div>
 
                     </section>
@@ -381,7 +393,6 @@ $prefsJson = json_encode(
                                 <span class="range-value" id="max-bitrate-value">2500 kbps</span>
                             </div>
                             <input type="range" id="max-bitrate" class="form-range" min="500" max="5000" step="500" value="2500">
-                            <p class="field-hint">Mais qualidade exige mais internet.</p>
                         </div>
                         <div class="settings-group">
                             <label for="frame-rate" class="form-label">Taxa de quadros</label>
@@ -389,6 +400,14 @@ $prefsJson = json_encode(
                                 <option value="30">30 FPS</option>
                                 <option value="60">60 FPS</option>
                             </select>
+                        </div>
+                    </section>
+
+                    <!-- Sala: nome editável apenas pelo host -->
+                    <section class="settings-panel" id="settings-panel-room" role="tabpanel" aria-labelledby="settings-tab-room" data-panel="room" hidden>
+                        <div class="settings-group">
+                            <label for="room-settings-name" class="form-label">Nome da sala</label>
+                            <input type="text" id="room-settings-name" class="settings-input" maxlength="100" autocomplete="off" placeholder="Nome da sala">
                         </div>
                     </section>
                 </div>
