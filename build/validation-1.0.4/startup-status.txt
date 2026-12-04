@@ -1,4 +1,0 @@
-STAGE=READY
-DETAIL=Servicos prontos
-COMPONENT=Grape
-STATUS=READY
