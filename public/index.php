@@ -33,7 +33,7 @@ $prefsJson = json_encode(
 ) ?: '{}';
 
 // Versao exibida na barra lateral, na pagina Sobre e na assinatura da build.
-$version = (string) Config::get('app.version', '2.1.0');
+$version = (string) Config::get('app.version', '2.1.1');
 
 $repoUrl = 'https://github.com/kauap06/grape';
 $githubIssuesUrl = $repoUrl . '/issues';

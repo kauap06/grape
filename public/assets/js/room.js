@@ -409,6 +409,7 @@ function cacheElements() {
   elements.panelPeople = $('panel-people');
   elements.panelChat = $('panel-chat');
   elements.participantsList = $('participants-list');
+  elements.peopleCount = $('people-count');
   elements.roomCode = $('room-code');
 
   elements.chatMessages = $('chat-messages');
@@ -4371,7 +4372,22 @@ function refreshVisibleMarquees() {
   });
 }
 
+function renderPeopleCount() {
+  const count = state.participants.size;
+  if (elements.peopleCount) {
+    elements.peopleCount.textContent = String(count);
+    elements.peopleCount.hidden = count === 0;
+  }
+  const tab = $('tab-people');
+  if (tab) {
+    tab.setAttribute('aria-label', count === 1
+      ? 'Membros, 1 participante'
+      : `Membros, ${count} participantes`);
+  }
+}
+
 function renderParticipants() {
+  renderPeopleCount();
   if (!elements.participantsList) return;
 
 

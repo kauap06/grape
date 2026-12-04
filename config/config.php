@@ -7,7 +7,7 @@
 $grapeVersionFile = dirname(__DIR__) . DIRECTORY_SEPARATOR . 'VERSION';
 $grapeVersion = is_readable($grapeVersionFile) ? trim((string) file_get_contents($grapeVersionFile)) : '';
 if ($grapeVersion === '' || !preg_match('/^\d+\.\d+\.\d+$/', $grapeVersion)) {
-    $grapeVersion = '2.1.0';
+    $grapeVersion = '2.1.1';
 }
 
 return [
