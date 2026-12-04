@@ -59,55 +59,54 @@ call :stage DEPENDENCIES "Verificando portas e processos anteriores" "Rede"
 REM ---- Limpeza restrita a processos DESTA pasta ---------------------------------
 REM Nunca encerramos PHP/Caddy/MariaDB de outro programa. Processos de terceiros
 REM sao apenas identificados e o usuario recebe uma mensagem clara.
-set "NEED_CLEAN=0"
-for %%P in (8181 8182 8443 33070) do (
-    call :port_pid %%P
-    if defined PORT_PID set "NEED_CLEAN=1"
-)
-if "!NEED_CLEAN!"=="1" (
-    echo Limpando somente processos anteriores do Grape...
-    set "GRAPE_ROOT=%PROJECT_DIR%"
-    powershell -NoProfile -ExecutionPolicy Bypass -Command "$raiz = $env:GRAPE_ROOT.TrimEnd('\') + '\'; $alvo = @(Get-Process -Name php,caddy,mysqld -ErrorAction SilentlyContinue | Where-Object { $_.Path -and $_.Path.StartsWith($raiz, [System.StringComparison]::OrdinalIgnoreCase) }); foreach ($p in $alvo) { try { Stop-Process -Id $p.Id -Force -ErrorAction Stop; Write-Host ('  [encerrado] ' + $p.ProcessName + ' PID ' + $p.Id) } catch {} }"
-    ping -n 3 -w 1000 127.0.0.1 >nul 2>&1
-)
+echo Verificando processos anteriores do Grape...
+call :kill_owned_services
+ping -n 3 -w 1000 127.0.0.1 >nul 2>&1
 
 for %%P in (8181 8182 8443 33070) do (
-    call :port_pid %%P
-    if defined PORT_PID (
-        call :port_name !PORT_PID! PORT_NAME
-        call :fail PORTS "Rede" "A porta %%P ja esta em uso pelo processo !PORT_NAME! PID !PORT_PID!. Feche esse programa e tente novamente. O Grape nao encerra processos de terceiros." 11
-    )
+ call :port_pid %%P
+ if defined PORT_PID (
+ call :port_name !PORT_PID! PORT_NAME
+ call :fail PORTS "Rede" "A porta %%P ja esta em uso pelo processo !PORT_NAME! PID !PORT_PID!. Feche esse programa e tente novamente. O Grape nao encerra processos de terceiros." 11
+ )
 )
 
 REM ---- MariaDB ----------------------------------------------------------------
 call :stage DATABASE "Preparando o banco de dados" "MariaDB"
 set "DB_DIR=%PROJECT_DIR%\portable\mariadb\data"
+set "DB_READY=%DB_DIR%\.grape-ready"
 if not exist "%DB_DIR%" mkdir "%DB_DIR%" >nul 2>&1
+call :repair_owned_permissions
 
-if not exist "%DB_DIR%\mysql" (
-    call :stage DATABASE "Criando o banco de dados inicial" "MariaDB"
-    > "%PROJECT_DIR%\logs\mysql-init.log" echo Inicializando MariaDB em %DATE% %TIME%
-    "%MYSQL_INSTALL_EXE%" --datadir="%DB_DIR%" --default-user >> "%PROJECT_DIR%\logs\mysql-init.log" 2>&1
-    if !errorlevel! NEQ 0 call :fail DATABASE "MariaDB" "Nao foi possivel criar o banco de dados inicial. Consulte logs\mysql-init.log." 20
-    if not exist "%DB_DIR%\mysql" call :fail DATABASE "MariaDB" "O banco de dados inicial nao foi criado corretamente. Consulte logs\mysql-init.log." 20
-)
+if exist "%DB_DIR%\mysql" goto :db_main_initialized
+call :initialize_database
+if errorlevel 1 goto :db_main_init_failed
+goto :db_main_initialized
+:db_main_init_failed
+call :copy_mysql_init_log
+call :fail DATABASE "MariaDB" "Nao foi possivel criar o banco de dados local. O Grape tentou reparar os arquivos automaticamente. Consulte logs\mysql-init.log." 20
 
-call :stage DATABASE "Iniciando o MariaDB" "MariaDB"
-start "Grape MariaDB (33070)" %HIDDEN% /D "%PROJECT_DIR%" cmd /c ""%MYSQLD_EXE%" --datadir="%DB_DIR%" --port=33070 --bind-address=127.0.0.1 --local-infile=0 --skip-name-resolve --performance-schema=OFF --console > "%PROJECT_DIR%\logs\mysql.log" 2>&1"
+:db_main_initialized
+call :start_database
+if not errorlevel 1 goto :db_main_ready
 
-set "DB_PORT_OK=0"
-for /l %%n in (1,1,30) do (
-    if !DB_PORT_OK! EQU 0 (
-        call :port_pid 33070
-        if defined PORT_PID set "DB_PORT_OK=1"
-        if !DB_PORT_OK! EQU 0 ping -n 2 -w 1000 127.0.0.1 >nul 2>&1
-    )
-)
-if !DB_PORT_OK! EQU 0 call :fail DATABASE "MariaDB" "O MariaDB nao abriu a porta local 33070. Consulte logs\mysql.log." 21
+REM Um banco que nunca chegou a criar grape_calls nao tem dados do usuario.
+REM Move a pasta incompleta para backup e tenta uma inicializacao limpa.
+if exist "%DB_READY%" goto :db_main_failed
+if exist "%DB_DIR%\grape_calls" goto :db_main_failed
+call :recover_incomplete_database
+if errorlevel 1 goto :db_main_failed
+call :initialize_database
+if errorlevel 1 goto :db_main_failed
+call :start_database
+if errorlevel 1 goto :db_main_failed
+
+:db_main_ready
 
 REM O bootstrap e repetido ate o banco aceitar conexoes. Isso elimina a corrida
 REM entre o processo mysqld e o primeiro acesso PDO.
 call :stage DATABASE "Inicializando o banco de dados" "MariaDB"
+call :repair_owned_permissions
 REM O log central pode estar aberto por antivirus/leitor e recusar anexos.
 REM Cada tentativa grava em um arquivo temporario exclusivo e so o resultado
 REM final vai para database-bootstrap.log.
@@ -115,29 +114,36 @@ set "DB_LOG=%PROJECT_DIR%\logs\database-bootstrap.log"
 set "DB_TRY_LOG=%TEMP%\grape-db-bootstrap-%RANDOM%-%RANDOM%.log"
 > "!DB_TRY_LOG!" echo Preparando banco em %DATE% %TIME%
 set "DB_OK=0"
-for /l %%n in (1,1,45) do (
+for /l %%n in (1,1,60) do (
  if !DB_OK! EQU 0 (
  "%PHP_EXE%" "%PROJECT_DIR%\database\bootstrap.php" > "!DB_TRY_LOG!" 2>&1
  if !errorlevel! EQU 0 (
  set "DB_OK=1"
  ) else (
  >> "!DB_TRY_LOG!" echo Tentativa %%n falhou com codigo !errorlevel!.
- findstr /I /C:"Acesso negado." /C:"Access is denied." "!DB_TRY_LOG!" >nul 2>&1
- if not errorlevel 1 (
- type "!DB_TRY_LOG!" >> "!DB_LOG!" 2>nul
- del "!DB_TRY_LOG!" >nul 2>&1
- call :fail DATABASE "Banco de dados" "O Windows negou acesso aos arquivos do Grape. Libere a pasta do Grape no antivirus ou reinstale com a mesma conta do Windows usada para abrir o aplicativo." 22
- )
  ping -n 2 -w 1000 127.0.0.1 >nul 2>&1
  )
  )
 )
 if !DB_OK! EQU 0 (
- type "!DB_TRY_LOG!" >> "!DB_LOG!" 2>nul
+ copy /y "!DB_TRY_LOG!" "!DB_LOG!" >nul 2>&1
+ if errorlevel 1 type "!DB_TRY_LOG!" >> "!DB_LOG!" 2>nul
  del "!DB_TRY_LOG!" >nul 2>&1
- call :fail DATABASE "MariaDB" "O banco de dados nao aceitou a configuracao inicial. Consulte logs\database-bootstrap.log." 22
+ call :fail DATABASE "MariaDB" "O banco de dados local nao aceitou a configuracao inicial. O Grape encerrou processos travados e reparou as permissoes da pasta. Consulte logs\database-bootstrap.log." 22
 )
 
+REM O marcador evita que uma atualizacao futura confunda um banco valido com
+REM uma inicializacao interrompida. Ele so e criado depois do bootstrap.
+> "%DB_READY%" echo ready
+
+
+goto :db_main_after
+
+:db_main_failed
+call :copy_mysql_log
+call :fail DATABASE "MariaDB" "O banco de dados local nao iniciou. O Grape encerrou processos travados e tentou reparar os arquivos automaticamente. Consulte logs\mysql.log e logs\database-recovery.log." 21
+
+:db_main_after
 "%PHP_EXE%" "%PROJECT_DIR%\database\migrate.php" >> "!DB_TRY_LOG!" 2>&1
 if !errorlevel! NEQ 0 (
  type "!DB_TRY_LOG!" >> "!DB_LOG!" 2>nul
@@ -283,6 +289,166 @@ exit /b 0
 REM ---------------------------------------------------------------------------
 REM Sub-rotinas
 REM ---------------------------------------------------------------------------
+REM ---- Processos e banco ------------------------------------------------------
+:kill_owned_services
+set "GRAPE_ROOT=%PROJECT_DIR%"
+powershell -NoProfile -ExecutionPolicy Bypass -Command "$raiz = $env:GRAPE_ROOT.TrimEnd('\') + '\'; $nomes = @('php','php-cgi','caddy','mysqld','mariadbd','mariadb-install-db','mysql_install_db'); $alvo = @(Get-Process -Name $nomes -ErrorAction SilentlyContinue | Where-Object { $_.Path -and $_.Path.StartsWith($raiz, [System.StringComparison]::OrdinalIgnoreCase) }); $mysql = @($alvo | Where-Object { $_.ProcessName -eq 'mysqld' -or $_.ProcessName -eq 'mariadbd' }); if ($mysql.Count -gt 0) { $admin = Join-Path $raiz 'portable\mariadb\bin\mariadb-admin.exe'; if (Test-Path -LiteralPath $admin) { & $admin --protocol=tcp --host=127.0.0.1 --port=33070 --user=root --connect-timeout=3 shutdown 2>$null | Out-Null; Start-Sleep -Seconds 2 } }; foreach ($p in $alvo) { try { if (Get-Process -Id $p.Id -ErrorAction SilentlyContinue) { Stop-Process -Id $p.Id -Force -ErrorAction Stop; Write-Host (' [encerrado] ' + $p.ProcessName + ' PID ' + $p.Id) } } catch {} }; $deadline = (Get-Date).AddSeconds(8); while ((Get-Date) -lt $deadline) { $rest = @(Get-Process -Name $nomes -ErrorAction SilentlyContinue | Where-Object { $_.Path -and $_.Path.StartsWith($raiz, [System.StringComparison]::OrdinalIgnoreCase) }); if ($rest.Count -eq 0) { break }; foreach ($p in $rest) { try { if (Get-Process -Id $p.Id -ErrorAction SilentlyContinue) { Stop-Process -Id $p.Id -Force -ErrorAction Stop; Write-Host (' [ok] ' + $p.ProcessName + ' PID ' + $p.Id + ' encerrado') } } catch {} }; Start-Sleep -Milliseconds 250 }"
+exit /b 0
+
+:repair_owned_permissions
+set "ACL_USER=%USERNAME%"
+if defined USERDOMAIN set "ACL_USER=%USERDOMAIN%\%USERNAME%"
+if exist "%PROJECT_DIR%\portable\mariadb" icacls "%PROJECT_DIR%\portable\mariadb" /grant "%ACL_USER%:(OI)(CI)F" /C /Q >nul 2>&1
+for %%D in ("%DB_DIR%" "%PROJECT_DIR%\config" "%PROJECT_DIR%\data" "%PROJECT_DIR%\logs") do (
+ if exist "%%~D" (
+ attrib -R "%%~D\*" /S /D >nul 2>&1
+ icacls "%%~D" /grant "%ACL_USER%:(OI)(CI)F" /T /C /Q >nul 2>&1
+ )
+)
+exit /b 0
+
+:initialize_database
+if exist "%DB_DIR%\mysql" exit /b 0
+if exist "%DB_DIR%\grape_calls" (
+ >> "%PROJECT_DIR%\logs\database-recovery.log" echo [%DATE% %TIME%] Pasta sem mysql, mas com grape_calls. Nada foi alterado.
+ exit /b 1
+)
+if not exist "%DB_DIR%" mkdir "%DB_DIR%" >nul 2>&1
+set "DB_INIT_LOG=%TEMP%\grape-mysql-init-%RANDOM%-%RANDOM%.log"
+> "!DB_INIT_LOG!" echo Preparando MariaDB em %DATE% %TIME%
+set "DB_INIT_DIR=%PROJECT_DIR%\portable\mariadb\data.init"
+if exist "!DB_INIT_DIR!" rmdir /s /q "!DB_INIT_DIR!" >nul 2>&1
+if exist "!DB_INIT_DIR!" set "DB_INIT_DIR=%PROJECT_DIR%\portable\mariadb\data.init-%RANDOM%%RANDOM%"
+set "DB_HAS_FILES="
+for /f "delims=" %%F in ('dir /b /a "%DB_DIR%" 2^>nul') do set "DB_HAS_FILES=1"
+if not defined DB_HAS_FILES goto :db_init_empty
+set "DB_QUARANTINE=%PROJECT_DIR%\portable\mariadb\data.incomplete-%RANDOM%%RANDOM%"
+call :kill_owned_services
+move "%DB_DIR%" "!DB_QUARANTINE!" >nul 2>&1
+if exist "%DB_DIR%" (
+ ping -n 3 -w 1000 127.0.0.1 >nul 2>&1
+ move "%DB_DIR%" "!DB_QUARANTINE!" >nul 2>&1
+)
+if exist "%DB_DIR%" (
+ >> "%PROJECT_DIR%\logs\database-recovery.log" echo [%DATE% %TIME%] Nao foi possivel mover a pasta incompleta para "!DB_QUARANTINE!".
+ exit /b 1
+)
+>> "%PROJECT_DIR%\logs\database-recovery.log" echo [%DATE% %TIME%] Pasta incompleta movida para "!DB_QUARANTINE!".
+goto :db_init_start
+
+:db_init_empty
+rmdir "%DB_DIR%" >nul 2>&1
+if exist "%DB_DIR%" (
+ >> "%PROJECT_DIR%\logs\database-recovery.log" echo [%DATE% %TIME%] A pasta do banco esta vazia, mas nao pode ser removida.
+ exit /b 1
+)
+
+:db_init_start
+set "DB_INIT_OK=0"
+for /l %%n in (1,1,3) do (
+ if !DB_INIT_OK! EQU 0 (
+ call :kill_owned_services
+ if exist "!DB_INIT_DIR!" rmdir /s /q "!DB_INIT_DIR!" >nul 2>&1
+ if exist "!DB_INIT_DIR!" set "DB_INIT_DIR=%PROJECT_DIR%\portable\mariadb\data.init-%%n-%RANDOM%%RANDOM%"
+ mkdir "!DB_INIT_DIR!" >nul 2>&1
+ if exist "!DB_INIT_DIR!" icacls "!DB_INIT_DIR!" /grant "%ACL_USER%:(OI)(CI)F" /T /C /Q >nul 2>&1
+ >> "!DB_INIT_LOG!" echo Tentativa %%n em %DATE% %TIME%
+ "%MYSQL_INSTALL_EXE%" --datadir="!DB_INIT_DIR!" --default-user >> "!DB_INIT_LOG!" 2>&1
+ if not errorlevel 1 if exist "!DB_INIT_DIR!\mysql" (
+ if exist "%DB_DIR%" rmdir /s /q "%DB_DIR%" >nul 2>&1
+ move "!DB_INIT_DIR!" "%DB_DIR%" >nul 2>&1
+ if not errorlevel 1 set "DB_INIT_OK=1"
+ )
+ if !DB_INIT_OK! EQU 0 (
+ >> "!DB_INIT_LOG!" echo Tentativa %%n falhou.
+ ping -n 3 -w 1000 127.0.0.1 >nul 2>&1
+ )
+ )
+)
+if "!DB_INIT_OK!"=="1" (
+ call :fix_mysql_ini
+ call :copy_mysql_init_log
+ exit /b 0
+)
+call :copy_mysql_init_log
+exit /b 1
+
+:fix_mysql_ini
+if not exist "%DB_DIR%\my.ini" exit /b 0
+powershell -NoProfile -Command "$p = Join-Path $env:DB_DIR 'my.ini'; if (Test-Path -LiteralPath $p) { $c = Get-Content -LiteralPath $p; $c = $c -replace '^datadir=.*',('datadir=' + $env:DB_DIR); Set-Content -LiteralPath $p -Value $c -Encoding ASCII }" >nul 2>&1
+exit /b 0
+
+:copy_mysql_init_log
+if not defined DB_INIT_LOG exit /b 0
+if not exist "!DB_INIT_LOG!" exit /b 0
+copy /y "!DB_INIT_LOG!" "%PROJECT_DIR%\logs\mysql-init.log" >nul 2>&1
+if not errorlevel 1 del "!DB_INIT_LOG!" >nul 2>&1
+exit /b 0
+
+:recover_incomplete_database
+if exist "%DB_READY%" exit /b 1
+if exist "%DB_DIR%\grape_calls" exit /b 1
+if not exist "%DB_DIR%\mysql" exit /b 1
+call :kill_owned_services
+set "DB_QUARANTINE=%PROJECT_DIR%\portable\mariadb\data.incomplete-%RANDOM%%RANDOM%"
+move "%DB_DIR%" "!DB_QUARANTINE!" >nul 2>&1
+if exist "%DB_DIR%" (
+ ping -n 3 -w 1000 127.0.0.1 >nul 2>&1
+ move "%DB_DIR%" "!DB_QUARANTINE!" >nul 2>&1
+)
+if exist "%DB_DIR%" (
+ >> "%PROJECT_DIR%\logs\database-recovery.log" echo [%DATE% %TIME%] Nao foi possivel mover a pasta incompleta para "!DB_QUARANTINE!".
+ exit /b 1
+)
+>> "%PROJECT_DIR%\logs\database-recovery.log" echo [%DATE% %TIME%] Pasta incompleta movida para "!DB_QUARANTINE!".
+exit /b 0
+
+:start_database
+set "DB_START_OK=0"
+for /l %%n in (1,1,3) do (
+ if !DB_START_OK! EQU 0 (
+ call :kill_owned_services
+ del /f /q "%PROJECT_DIR%\logs\mysql.log" >nul 2>&1
+ set "MYSQL_LOG=%PROJECT_DIR%\logs\mysql.log"
+ if exist "!MYSQL_LOG!" set "MYSQL_LOG=%TEMP%\grape-mysql-%%n-%RANDOM%.log"
+ call :launch_mysqld
+ set "DB_PORT_OK=0"
+ for /l %%w in (1,1,25) do (
+ if !DB_PORT_OK! EQU 0 (
+ call :port_pid 33070
+ if defined PORT_PID set "DB_PORT_OK=1"
+ if !DB_PORT_OK! EQU 0 ping -n 2 -w 1000 127.0.0.1 >nul 2>&1
+ )
+ )
+ if !DB_PORT_OK! EQU 1 (
+ call :copy_mysql_log
+ set "DB_START_OK=1"
+ ) else (
+ call :kill_owned_services
+ call :copy_mysql_log
+ ping -n 2 -w 1000 127.0.0.1 >nul 2>&1
+ )
+ )
+)
+if "!DB_START_OK!"=="1" exit /b 0
+exit /b 1
+
+:launch_mysqld
+start "Grape MariaDB (33070)" %HIDDEN% /D "%PROJECT_DIR%" cmd /c ""%MYSQLD_EXE%" --datadir="%DB_DIR%" --port=33070 --bind-address=127.0.0.1 --local-infile=0 --skip-name-resolve --performance-schema=OFF --console > "!MYSQL_LOG!" 2>&1"
+exit /b 0
+
+:copy_mysql_log
+if not defined MYSQL_LOG exit /b 0
+if not exist "!MYSQL_LOG!" exit /b 0
+if /I "!MYSQL_LOG!"=="%PROJECT_DIR%\logs\mysql.log" exit /b 0
+copy /y "!MYSQL_LOG!" "%PROJECT_DIR%\logs\mysql.log" >nul 2>&1
+if errorlevel 1 (
+ >> "%PROJECT_DIR%\logs\database-recovery.log" echo [%DATE% %TIME%] Log do MariaDB mantido em "!MYSQL_LOG!".
+) else (
+ del "!MYSQL_LOG!" >nul 2>&1
+)
+exit /b 0
+
 :stage
 > "%STATUS_FILE%" (
     echo STAGE=%~1

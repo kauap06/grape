@@ -13,6 +13,8 @@ $processNames = @(
     "caddy.exe",
     "mysqld.exe",
     "mariadbd.exe",
+    "mariadb-install-db.exe",
+    "mysql_install_db.exe",
     "msedgewebview2.exe"
 )
 
