@@ -1,0 +1,107 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+env:
+  CARGO_TERM_COLOR: always
+  RUSTFLAGS: "-D warnings"
+
+jobs:
+  build-test:
+    name: Build & Test
+    runs-on: windows-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Rust (stable)
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+
+      - name: Cache cargo
+        uses: Swatinem/rust-cache@v2
+        with:
+          key: grape-${{ runner.os }}-${{ hashFiles('Cargo.lock') }}
+
+      - name: Check formatting
+        run: cargo fmt --all -- --check
+
+      - name: Run clippy
+        run: cargo clippy --all-targets --all-features -- -D warnings
+
+      - name: Build release
+        run: cargo build --release --locked
+
+      - name: Run tests
+        run: cargo test --locked --all-targets
+
+  installer:
+    name: Build Installer (Inno Setup)
+    needs: build-test
+    runs-on: windows-latest
+    timeout-minutes: 20
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Download Inno Setup 7
+        run: |
+          $url = "https://github.com/jrsoftware/issrc/releases/download/is-7_1_1/innosetup-7.1.1-x64.exe"
+          $out = "$env:TEMP\is.exe"
+          Invoke-WebRequest -Uri $url -OutFile $out
+          Start-Process -FilePath $out -ArgumentList "/VERYSILENT","/NORESTART","/SUPPRESSMSGBOXES" -Wait
+        shell: pwsh
+
+      - name: Add Inno Setup to PATH
+        run: echo "C:\Program Files (x86)\Inno Setup 7" | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
+
+      - name: Compile installer
+        run: ISCC.exe installer_grape.iss
+        working-directory: ${{ github.workspace }}
+
+      - name: Upload installer artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: grape-setup-${{ github.run_number }}.exe
+          path: dist/grape-setup-*.exe
+          retention-days: 30
+
+  validate-installer:
+    name: Validate Installer (smoke test)
+    needs: installer
+    runs-on: windows-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: grape-setup-${{ github.run_number }}.exe
+          path: dist/
+
+      - name: Silent install
+        run: .\dist\grape-setup-*.exe /VERYSILENT /NORESTART /SUPPRESSMSGBOXES
+        working-directory: ${{ github.workspace }}
+
+      - name: Verify binary
+        run: |
+          $exe = "$env:LOCALAPPDATA\Grape\grape.exe"
+          if (Test-Path $exe) {
+            $info = Get-Item $exe
+            Write-Host "grape.exe found: $($info.Length) bytes"
+          } else {
+            throw "grape.exe not installed"
+          }
+        shell: pwsh
+
+      - name: Silent uninstall
+        run: |
+          $un = "$env:LOCALAPPDATA\Grape\unins000.exe"
+          if (Test-Path $un) {
+            Start-Process -FilePath $un -ArgumentList "/VERYSILENT","/NORESTART","/SUPPRESSMSGBOXES" -Wait
+            Start-Sleep -Seconds 3
+          }
+        shell: pwsh

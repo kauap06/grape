@@ -1,0 +1,33 @@
+# Build artifacts
+/target/
+**/*.rs.bk
+
+# Cargo
+Cargo.lock
+
+# Dist / installers
+/dist/
+grape-portable/
+grape-setup-*.exe
+
+# Installer build artifacts
+/installer-assets/shots/
+/installer-assets/sidebar.bmp
+/installer-assets/logo.bmp
+
+# IDE / Editor
+.idea/
+.vscode/
+*.swp
+*.swo
+*~
+
+# OS
+.DS_Store
+Thumbs.db
+
+# Logs
+*.log
+
+# Tauri
+tauri.conf.json

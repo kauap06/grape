@@ -1,0 +1,5 @@
+# The window hides itself from every screen capture while it hosts a share.
+[[permission]]
+identifier = "allow-set-capture-exclusion"
+description = "Allows the page to ask the window to step out of screen captures."
+commands.allow = ["set_capture_exclusion_command"]

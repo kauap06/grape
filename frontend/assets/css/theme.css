@@ -1,0 +1,174 @@
+/**
+ * Grape - tema compartilhado (home + sala)
+ * Remapeia os tokens semânticos de main.css; os componentes não usam cor fixa.
+ * Ative com <body class="theme-grape">.
+ */
+
+.theme-grape {
+  --color-bg-primary: #0b0717;
+  --color-bg-secondary: #17122b;
+  --color-bg-tertiary: #1d1736;
+  --color-bg-hover: #271f47;
+  --color-bg-active: #31275a;
+
+  --color-border-subtle: rgba(196, 170, 255, 0.14);
+  --color-border-default: rgba(196, 170, 255, 0.24);
+  --color-border-strong: rgba(196, 170, 255, 0.4);
+  --color-border-focus: #c9a6ff;
+
+  --color-text-primary: #f6f1ff;
+  --color-text-secondary: #cfc5ea;
+  --color-text-muted: #a89fc8;
+
+  --color-accent-primary: #8a3fe0;
+  --color-accent-primary-hover: #9d52f0;
+  --color-accent-fg: #ffffff;
+  --color-accent-secondary: #5fd9a8;
+  --color-online: #4ee3a0;
+
+  --color-brand-1: #b24ff0;
+  --color-brand-2: #5b22c4;
+  --color-glass: rgba(24, 14, 52, 0.58);
+  --color-glass-edge: rgba(190, 140, 255, 0.34);
+
+ --radius-md: 6px;
+ --radius-lg: 6px;
+ --radius-xl: 6px;
+
+  background: #0a0a0f;
+}
+
+.theme-grape ::selection { background: rgba(167, 112, 255, 0.4); }
+.theme-grape .preference-item input[type="checkbox"] { accent-color: var(--color-brand-1); }
+
+/* ---------- Fundo vivo (animado) ---------- */
+.deco { position: fixed; inset: 0; overflow: hidden; pointer-events: none; z-index: 0; }
+.blob {
+  position: absolute; display: block; border-radius: 50%;
+  filter: blur(26px); opacity: .62; will-change: transform;
+}
+.blob-tl {
+  width: clamp(340px, 46vw, 600px); height: clamp(340px, 46vw, 600px);
+  left: -12vw; top: -24vh;
+  background: radial-gradient(circle at 58% 42%, rgba(186, 108, 255, .92) 0%, rgba(126, 56, 215, .62) 42%, rgba(70, 26, 138, 0) 66%);
+  opacity: .72;
+}
+.blob-tr {
+  width: clamp(300px, 38vw, 540px); height: clamp(300px, 38vw, 540px);
+  right: -10vw; top: -8vh;
+  background: radial-gradient(circle at 46% 54%, rgba(157, 82, 240, .8) 0%, rgba(91, 37, 170, .46) 48%, rgba(47, 17, 96, 0) 68%);
+  opacity: .52;
+}
+.blob-br {
+  width: clamp(340px, 46vw, 600px); height: clamp(340px, 46vw, 600px);
+  right: 4vw; bottom: -31vh;
+  background: radial-gradient(circle at 48% 45%, rgba(176, 95, 246, .85) 0%, rgba(105, 44, 190, .5) 45%, rgba(46, 17, 92, 0) 67%);
+  opacity: .6;
+}
+.deco-grapes { position: absolute; left: -2vw; bottom: -4vh; width: clamp(130px, 15vw, 240px); height: auto; filter: drop-shadow(0 8px 20px rgba(120, 60, 220, 0.35)); opacity: .9; }
+
+/* Os círculos derivam devagar em direções opostas, com durações diferentes,
+   para o fundo parecer vivo sem competir com o conteúdo. */
+@keyframes blob-move {
+  from { transform: translate3d(0, 0, 0) scale(1); }
+  to { transform: translate3d(var(--dx), var(--dy), 0) scale(var(--ds)); }
+}
+
+.blob {
+  animation: blob-move var(--move-t) cubic-bezier(.4, 0, .2, 1) infinite alternate;
+}
+
+.blob-tl {
+  --dx: 7vw; --dy: 5vh; --ds: 1.1; --move-t: 28s;
+  animation-delay: -8s;
+}
+.blob-tr {
+  --dx: -6vw; --dy: 8vh; --ds: 1.14; --move-t: 34s;
+  animation-delay: -15s;
+}
+.blob-br {
+  --dx: -7vw; --dy: -6vh; --ds: 1.08; --move-t: 31s;
+  animation-delay: -4s;
+}
+
+/* Uvas balançam de leve */
+@keyframes grapes-sway {
+  from { transform: rotate(-2deg) translateY(0); }
+  to   { transform: rotate(2deg) translateY(-8px); }
+}
+.deco-grapes {
+  transform-origin: 50% 100%;
+  animation: grapes-sway 9s ease-in-out infinite alternate;
+}
+
+/* Na sala o fundo é mais discreto para não competir com o vídeo */
+.theme-room .deco { opacity: .46; }
+.theme-room .deco-grapes { display: none; }
+.theme-room .blob { animation: none !important; }
+
+/* ---------- Botões, campos, modal e toast (compartilhados) ---------- */
+.theme-grape .btn { min-height: 44px; border-radius: var(--radius-md); padding: 0 var(--space-lg); }
+.theme-grape .btn svg { width: 18px; height: 18px; }
+.theme-grape .btn-primary {
+  background: var(--color-accent-primary);
+  box-shadow: 0 4px 14px -6px rgba(138, 63, 224, 0.45);
+  transition: background var(--transition-fast), box-shadow var(--transition-fast), transform var(--transition-fast);
+}
+.theme-grape .btn-primary:hover:not(:disabled) {
+  background: var(--color-accent-primary-hover);
+  box-shadow: 0 6px 18px -6px rgba(138, 63, 224, 0.55);
+}
+.theme-grape .btn-primary:active:not(:disabled) { transform: translateY(1px); }
+.theme-grape .btn-secondary { background: rgba(24, 18, 44, 0.6); border-color: rgba(190, 150, 255, 0.25); }
+.theme-grape .btn-secondary:hover:not(:disabled) { background: rgba(24, 18, 44, 0.75); border-color: rgba(190, 150, 255, 0.4); }
+.theme-grape .form-input:focus,
+.theme-grape .form-select:focus { border-color: var(--color-border-focus); box-shadow: 0 0 0 3px rgba(167, 112, 255, 0.18); }
+.theme-grape .form-select { background-color: rgba(8, 4, 22, 0.5); }
+.theme-grape .modal-overlay { background: rgba(6, 4, 12, 0.8); }
+.theme-grape .modal { background: #100c1e; border: 1px solid var(--color-border-default); box-shadow: var(--shadow-lg); }
+.theme-grape .toast { background: #1a142e; border-color: var(--color-border-default); }
+
+/* Ícones decorativos via CSS: os scripts trocam o conteúdo dos botões (spinner/texto) */
+.btn-arrow::after, .btn-create::before {
+  content: ""; width: 20px; height: 20px; flex-shrink: 0;
+  background: currentColor;
+  -webkit-mask: var(--icon) center / contain no-repeat;
+  mask: var(--icon) center / contain no-repeat;
+}
+.btn-arrow { --icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M5 12h14M13 6l6 6-6 6'/%3E%3C/svg%3E"); }
+.btn-create { --icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2.2' stroke-linecap='round'%3E%3Cpath d='M12 5v14M5 12h14'/%3E%3C/svg%3E"); }
+.btn-create:disabled::before { display: none; }
+
+/* Botao de envio de foto do avatar (home e sala) */
+.page-home, .theme-room {
+  --ic-camera: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z'/%3E%3Ccircle cx='12' cy='13' r='4'/%3E%3C/svg%3E");
+}
+.avatar-upload-btn {
+  display: inline-flex; align-items: center; gap: var(--space-sm);
+  padding: 9px 18px 9px 14px;
+  font: inherit; font-size: var(--font-size-sm); font-weight: var(--font-weight-medium);
+  color: var(--color-text-secondary);
+  background: rgba(8, 4, 22, 0.55);
+  border: 1px dashed rgba(190, 150, 255, 0.45);
+  border-radius: var(--radius-full);
+  cursor: pointer;
+  transition: color var(--transition-fast), border-color var(--transition-fast),
+              background var(--transition-fast), transform var(--transition-fast);
+}
+.avatar-upload-btn:hover {
+  color: var(--color-text-primary);
+  background: rgba(167, 112, 255, 0.14);
+  border-color: var(--color-accent-primary);
+}
+.avatar-upload-btn:active { transform: scale(0.97); }
+.avatar-upload-btn:focus-visible {
+  outline: 2px solid var(--color-accent-primary);
+  outline-offset: 3px;
+}
+.avatar-upload-icon {
+  width: 18px; height: 18px; flex-shrink: 0;
+  background: currentColor;
+  -webkit-mask: var(--ic-camera) center / contain no-repeat;
+  mask: var(--ic-camera) center / contain no-repeat;
+}
+.avatar-upload-btn:hover .avatar-upload-icon { color: var(--color-accent-primary); }
