@@ -15,13 +15,16 @@ use anyhow::{anyhow, Context, Result};
 use std::net::{IpAddr, Ipv4Addr};
 use std::sync::mpsc::{self, RecvTimeoutError};
 use std::sync::{Arc, Mutex};
-use std::sync::atomic::{AtomicIsize, Ordering};
-use std::time::Duration;
-use tauri::webview::{PermissionKind, PermissionResponse};
-use tauri::{WebviewUrl, WebviewWindowBuilder};
-use windows::Win32::Foundation::HWND;
+use std::sync::atomic::{AtomicBool, AtomicIsize, Ordering};
+use std::time::{Duration, Instant};
+use tauri::webview::{PageLoadEvent, PermissionKind, PermissionResponse};
+use tauri::{WebviewUrl, WebviewWindow, WebviewWindowBuilder};
+use windows::Win32::Foundation::{COLORREF, HWND};
 use windows::Win32::UI::WindowsAndMessaging::{
-    GetAncestor, SetWindowDisplayAffinity, GA_ROOT, WDA_EXCLUDEFROMCAPTURE, WDA_NONE,
+    GetAncestor, GetWindowDisplayAffinity, GetWindowLongW, IsWindowVisible,
+    SetLayeredWindowAttributes, SetWindowDisplayAffinity, SetWindowLongW, SetWindowPos, ShowWindow,
+    GA_ROOT, GWL_EXSTYLE, LWA_ALPHA, SWP_FRAMECHANGED, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE,
+    SWP_NOZORDER, SW_SHOW, WDA_NONE, WS_EX_LAYERED,
 };
 
 struct Args {
@@ -72,42 +75,78 @@ fn parse_args() -> Args {
     args
 }
 
-/// Keeps the application window out of every screen capture of this PC.
+/// Makes sure Windows lets the app window show up in a capture.
 ///
-/// The browser captures the screen with `getDisplayMedia`, so without this the
-/// window would show up as a mirror inside its own transmission.
-/// `WDA_EXCLUDEFROMCAPTURE` makes Windows draw the window on screen only:
-/// monitors and window capture see straight through it.
-fn apply_capture_exclusion(hwnd: HWND, excluded: bool) -> std::result::Result<(), String> {
-    let affinity = if excluded {
-        WDA_EXCLUDEFROMCAPTURE
-    } else {
-        WDA_NONE
-    };
-    unsafe { SetWindowDisplayAffinity(hwnd, affinity) }
-        .map_err(|error| format!("não foi possível ocultar a janela da captura: {error}"))
+/// The share itself runs in the page (`getDisplayMedia`), so this window has to
+/// behave like any other: it must be visible on screen and keep `WDA_NONE`.
+/// Nothing here hides it — screen shares and window shares both pick it up.
+///
+/// `WDA_EXCLUDEFROMCAPTURE` (or a leftover `WDA_MONITOR`) would make the window
+/// invisible to captures, so it is cleared until Windows confirms `WDA_NONE`.
+/// The call only works from inside the owning process, and the answer is read
+/// back because `SetWindowDisplayAffinity` reports success even when nothing
+/// changed.
+fn ensure_capturable(hwnd: HWND) -> std::result::Result<(), String> {
+    let mut current = 0u32;
+    let mut last_error = String::new();
+    for attempt in 0..5 {
+        if attempt > 0 {
+            std::thread::sleep(Duration::from_millis(120));
+        }
+        let output = &mut current;
+        if unsafe { GetWindowDisplayAffinity(hwnd, output) }.is_err() {
+            last_error = "o Windows não informou a afinidade atual".to_string();
+            continue;
+        }
+        if current == WDA_NONE.0 {
+            return Ok(());
+        }
+        match unsafe { SetWindowDisplayAffinity(hwnd, WDA_NONE) } {
+            Ok(()) => last_error = format!("o Windows manteve a afinidade {current}"),
+            Err(error) => last_error = error.to_string(),
+        }
+    }
+    let message = format!("a janela não pode ser capturada: {last_error}");
+    // Shows up in the console build too, where no tracing subscriber is set.
+    eprintln!("[captura] {message}");
+    Err(message)
+}
+
+/// Reads the affinity Windows currently reports for the window.
+///
+/// `0` (WDA_NONE) means the window is visible to screen and window captures.
+pub fn current_capture_affinity() -> u32 {
+    let raw = CAPTURE_WINDOW.load(Ordering::Relaxed);
+    if raw == 0 {
+        return u32::MAX;
+    }
+    let mut current = 0u32;
+    match unsafe { GetWindowDisplayAffinity(HWND(raw as *mut std::ffi::c_void), &mut current) } {
+        Ok(()) => current,
+        Err(_) => u32::MAX,
+    }
 }
 
 /// Top-level window of the interface.
 ///
-/// The local server keeps it so the page can toggle the exclusion over HTTP:
-/// the IPC command needs an ACL entry the bundle does not reliably carry, and
-/// the server already knows whether a request came from this machine.
+/// The local server keeps it so the page can ask over HTTP: the IPC command
+/// needs an ACL entry the bundle does not reliably carry, and the server
+/// already knows whether a request came from this machine.
 static CAPTURE_WINDOW: AtomicIsize = AtomicIsize::new(0);
 
-/// Applies the exclusion to the window of this process.
+/// Confirms to the page that the window can be captured.
 ///
 /// Called from `/api/window/capture.php`. Without a window (server-only mode or
 /// a page opened in a plain browser) it reports `false` and changes nothing.
-pub fn set_window_capture_exclusion(excluded: bool) -> std::result::Result<bool, String> {
+pub fn ensure_window_capturable() -> std::result::Result<bool, String> {
     let raw = CAPTURE_WINDOW.load(Ordering::Relaxed);
     if raw == 0 {
         return Ok(false);
     }
     let hwnd = HWND(raw as *mut std::ffi::c_void);
-    match apply_capture_exclusion(hwnd, excluded) {
+    match ensure_capturable(hwnd) {
         Ok(()) => {
-            tracing::debug!("janela excluída da captura: {excluded}");
+            tracing::debug!("janela disponível para captura (afinidade 0)");
             Ok(true)
         }
         Err(error) => {
@@ -115,6 +154,231 @@ pub fn set_window_capture_exclusion(excluded: bool) -> std::result::Result<bool,
             Err(error)
         }
     }
+}
+/// Chromium draws the "sharing your screen" strip in its own top-level
+/// window, owned by the WebView2 process. Keeping the browser picker means
+/// that strip appears over the page while sharing; hide it without ever
+/// touching the window that hosts the interface.
+///
+/// The match is intentionally narrow: a small `Chrome_WidgetWin_*` top-level
+/// window of a WebView2 process whose title names the local address and the
+/// active capture. Grape's window is a `Tauri Window` and the page itself
+/// lives in a child window, so neither can satisfy it.
+fn hide_webview_sharing_bar() {
+    use windows::core::BOOL;
+    use windows::Win32::Foundation::LPARAM;
+    use windows::Win32::UI::WindowsAndMessaging::{
+        EnumWindows, GetClassNameW, GetWindowRect, GetWindowTextW, GetWindowThreadProcessId,
+        IsWindowVisible, ShowWindow, SW_HIDE,
+    };
+
+    unsafe extern "system" fn hide_bar(hwnd: HWND, _lparam: LPARAM) -> BOOL {
+        if !IsWindowVisible(hwnd).as_bool() {
+            return BOOL(1);
+        }
+        let mut class = [0u16; 64];
+        let class_len = GetClassNameW(hwnd, &mut class);
+        if class_len <= 0 {
+            return BOOL(1);
+        }
+        let class = String::from_utf16_lossy(&class[..class_len as usize]);
+        if !class.starts_with("Chrome_WidgetWin_") {
+            return BOOL(1);
+        }
+        let mut rect = windows::Win32::Foundation::RECT::default();
+        if GetWindowRect(hwnd, &mut rect).is_err() {
+            return BOOL(1);
+        }
+        let width = rect.right - rect.left;
+        let height = rect.bottom - rect.top;
+        // The strip is a slim, floating bar. The picker and the page are
+        // much larger, so this alone already keeps them out of reach.
+        if !(120..=1000).contains(&width) || !(24..=200).contains(&height) {
+            return BOOL(1);
+        }
+        let mut title = [0u16; 512];
+        let title_len = GetWindowTextW(hwnd, &mut title);
+        if title_len <= 0 {
+            return BOOL(1);
+        }
+        let title = String::from_utf16_lossy(&title[..title_len as usize]).to_lowercase();
+        if !title.contains("localhost")
+            || !(title.contains("compartilh") || title.contains("sharing"))
+        {
+            return BOOL(1);
+        }
+        let mut pid = 0u32;
+        GetWindowThreadProcessId(hwnd, Some(&mut pid));
+        if !is_webview_process(pid) {
+            return BOOL(1);
+        }
+        let _ = ShowWindow(hwnd, SW_HIDE);
+        BOOL(1)
+    }
+
+    unsafe {
+        let _ = EnumWindows(Some(hide_bar), LPARAM(0));
+    }
+}
+
+/// True when the window belongs to an Edge WebView2 process.
+unsafe fn is_webview_process(pid: u32) -> bool {
+    use windows::Win32::Foundation::CloseHandle;
+    use windows::Win32::System::Threading::{
+        OpenProcess, QueryFullProcessImageNameW, PROCESS_NAME_WIN32,
+        PROCESS_QUERY_LIMITED_INFORMATION,
+    };
+    if pid == 0 {
+        return false;
+    }
+    let Ok(handle) = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid) else {
+        return false;
+    };
+    let mut path = [0u16; 260];
+    let mut len = path.len() as u32;
+    let queried = QueryFullProcessImageNameW(
+        handle,
+        PROCESS_NAME_WIN32,
+        windows::core::PWSTR(path.as_mut_ptr()),
+        &mut len,
+    )
+    .is_ok();
+    let _ = CloseHandle(handle);
+    if !queried {
+        return false;
+    }
+    String::from_utf16_lossy(&path[..len as usize])
+        .to_ascii_lowercase()
+        .ends_with("\\msedgewebview2.exe")
+}
+
+/// Watches for the sharing strip while the app is open. The strip only
+/// exists while a capture is running, so the loop is idle in practice.
+fn watch_webview_sharing_bar() {
+    loop {
+        hide_webview_sharing_bar();
+        std::thread::sleep(Duration::from_millis(700));
+    }
+}
+
+/// Keeps the window capturable for as long as the app runs.
+///
+/// A window that stayed out of captures (`WDA_EXCLUDEFROMCAPTURE`, or a
+/// program hooking the app) would simply be missing from a screen share, with
+/// no visible reason, so the affinity is checked often enough to fix it before
+/// anyone starts sharing.
+fn watch_capture_affinity() {
+    loop {
+        std::thread::sleep(Duration::from_secs(2));
+        let raw = CAPTURE_WINDOW.load(Ordering::Relaxed);
+        if raw != 0 {
+            let _ = ensure_capturable(HWND(raw as *mut std::ffi::c_void));
+        }
+    }
+}
+
+static ENTRANCE_STARTED: AtomicBool = AtomicBool::new(false);
+
+/// Reveals the window with our own fade instead of `AnimateWindow`, so the
+/// intro plays even when Windows animations are disabled. The window stays
+/// hidden while the page loads, which also removes the blank first frame.
+fn play_entrance(window: WebviewWindow) {
+    if ENTRANCE_STARTED
+        .compare_exchange(false, true, Ordering::SeqCst, Ordering::SeqCst)
+        .is_err()
+    {
+        return;
+    }
+
+    std::thread::spawn(move || {
+        let Ok(handle) = window.hwnd() else {
+            let _ = window.show();
+            return;
+        };
+        let child = HWND(handle.0 as *mut std::ffi::c_void);
+        let root = unsafe { GetAncestor(child, GA_ROOT) };
+        let hwnd = if root.0.is_null() { child } else { root };
+
+        // Tauri resets the extended styles while showing the window and the
+        // layered attribute cannot be applied during that. Show the HWND
+        // directly instead, with alpha zero already set, so the very first
+        // frame is invisible and there is something for the fade to reveal.
+        let style = unsafe { GetWindowLongW(hwnd, GWL_EXSTYLE) };
+        let style = style | WS_EX_LAYERED.0 as i32;
+        unsafe {
+            let _ = SetWindowLongW(hwnd, GWL_EXSTYLE, style);
+        }
+
+        // If this machine refuses layered windows, keep the window visible
+        // instead of risking an invisible app.
+        let alpha_zero = unsafe { SetLayeredWindowAttributes(hwnd, COLORREF(0), 0, LWA_ALPHA) };
+        if alpha_zero.is_err() {
+            unsafe {
+                let _ = SetWindowLongW(hwnd, GWL_EXSTYLE, style & !(WS_EX_LAYERED.0 as i32));
+                let _ = ShowWindow(hwnd, SW_SHOW);
+            }
+            let _ = window.set_focus();
+            return;
+        }
+
+        unsafe {
+            let _ = ShowWindow(hwnd, SW_SHOW);
+        }
+        let _ = window.set_focus();
+
+        // Tauri queues show() on its event loop, so the fade must not start
+        // before the HWND is really on screen or it would finish invisibly.
+        let deadline = Instant::now() + Duration::from_millis(1500);
+        while !unsafe { IsWindowVisible(hwnd).as_bool() } {
+            if Instant::now() >= deadline {
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(5));
+        }
+
+        // A window shown just now can still skip its first paint; give the
+        // WebView a moment at alpha zero so the reveal starts rendered.
+        std::thread::sleep(Duration::from_millis(60));
+
+        let _ = window.eval(
+            "document.documentElement.classList.add('is-launching'); clearTimeout(window.__grapeLaunchTimer); window.__grapeLaunchTimer=setTimeout(function(){document.documentElement.classList.remove('is-launching');},1100);",
+        );
+
+        let start = Instant::now();
+        let duration = Duration::from_millis(280);
+        loop {
+            let t = (start.elapsed().as_secs_f64() / duration.as_secs_f64()).min(1.0);
+            let eased = 1.0 - (1.0 - t).powi(3);
+            let alpha = (eased * 255.0).round().clamp(0.0, 255.0) as u8;
+            unsafe {
+                let _ = SetLayeredWindowAttributes(hwnd, COLORREF(0), alpha, LWA_ALPHA);
+            }
+            if t >= 1.0 {
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(8));
+        }
+
+        // Layering costs an extra composition pass; drop it as soon as the
+        // window is opaque so calls and video keep the fast path.
+        unsafe {
+            let style = GetWindowLongW(hwnd, GWL_EXSTYLE);
+            let _ = SetWindowLongW(hwnd, GWL_EXSTYLE, style & !(WS_EX_LAYERED.0 as i32));
+            let _ = SetWindowPos(
+                hwnd,
+                None,
+                0,
+                0,
+                0,
+                0,
+                SWP_FRAMECHANGED | SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE,
+            );
+        }
+
+        // Whatever the styles above did or another program changed, the window
+        // has to stay capturable once it is on screen.
+        let _ = ensure_capturable(hwnd);
+    });
 }
 
 fn init_tracing(debug: bool) {
@@ -157,7 +421,7 @@ pub fn run() -> i32 {
     if let Err(error) = paths.ensure() {
         message_box(
             "Grape",
-            &format!("Não foi possível preparar a pasta de dados:\n{error}"),
+            &format!("NÃ£o foi possÃ­vel preparar a pasta de dados:\n{error}"),
         );
         return 1;
     }
@@ -168,7 +432,7 @@ pub fn run() -> i32 {
     // Never start with a source or encoder that no longer exists on this PC.
     if settings.screen.sanitize() {
         if let Err(error) = settings.save(&paths) {
-            tracing::warn!("não foi possível salvar config.json: {error}");
+            tracing::warn!("nÃ£o foi possÃ­vel salvar config.json: {error}");
         }
     }
     init_tracing(settings.debug);
@@ -178,14 +442,14 @@ pub fn run() -> i32 {
         Err(error) => {
             message_box(
                 "Grape",
-                &format!("Não foi possível preparar o certificado HTTPS:\n{error}"),
+                &format!("NÃ£o foi possÃ­vel preparar o certificado HTTPS:\n{error}"),
             );
             return 1;
         }
     };
 
     if let Err(error) = security::write_guest_installer(&bundle) {
-        tracing::warn!("não foi possível gerar o instalador de convidados: {error}");
+        tracing::warn!("nÃ£o foi possÃ­vel gerar o instalador de convidados: {error}");
     }
 
     if !args.no_ca_install && !security::trust_status(&bundle).installed {
@@ -193,15 +457,15 @@ pub fn run() -> i32 {
             Ok(()) => {
                 settings.ca_installed_thumbprint = Some(bundle.thumbprint.clone());
                 if let Err(error) = settings.save(&paths) {
-                    tracing::warn!("não foi possível salvar config.json: {error}");
+                    tracing::warn!("nÃ£o foi possÃ­vel salvar config.json: {error}");
                 }
             }
             Err(error) => {
                 let text = format!(
-                    "O certificado raiz do Grape não pôde ser instalado no repositório do usuário.\n\n{error}\n\n\
-                     Sem ele o navegador interno não abre a interface. Você pode instalar manualmente:\n\
+                    "O certificado raiz do Grape nÃ£o pÃ´de ser instalado no repositÃ³rio do usuÃ¡rio.\n\n{error}\n\n\
+                     Sem ele o navegador interno nÃ£o abre a interface. VocÃª pode instalar manualmente:\n\
                      1. Abra {}\n\
-                     2. Importe o arquivo em Autoridades de Certificação Raiz Confiáveis.\n\n\
+                     2. Importe o arquivo em Autoridades de CertificaÃ§Ã£o Raiz ConfiÃ¡veis.\n\n\
                      Para iniciar mesmo assim, use --no-ca-install.",
                     bundle.cert_path.display()
                 );
@@ -258,7 +522,7 @@ pub fn run() -> i32 {
         Err(error) => {
             message_box(
                 "Grape",
-                &format!("Não foi possível iniciar o servidor:\n{error}"),
+                &format!("NÃ£o foi possÃ­vel iniciar o servidor:\n{error}"),
             );
             return 1;
         }
@@ -284,8 +548,8 @@ pub fn run() -> i32 {
             message_box(
                 "Grape",
                 &format!(
-                    "Não foi possível abrir a porta HTTPS {port}.\n\n{error}\n\n\
-                     Feche outra instância do Grape ou outro programa usando essa porta."
+                    "NÃ£o foi possÃ­vel abrir a porta HTTPS {port}.\n\n{error}\n\n\
+                     Feche outra instÃ¢ncia do Grape ou outro programa usando essa porta."
                 ),
             );
             return 1;
@@ -295,7 +559,7 @@ pub fn run() -> i32 {
             return 1;
         }
         Err(RecvTimeoutError::Disconnected) => {
-            message_box("Grape", "O servidor local não iniciou.");
+            message_box("Grape", "O servidor local nÃ£o iniciou.");
             return 1;
         }
     }
@@ -308,7 +572,7 @@ pub fn run() -> i32 {
         .setup(move |app| {
             let url: tauri::Url = format!("https://localhost:{port}")
                 .parse()
-                .context("URL local inválida")?;
+                .context("URL local invÃ¡lida")?;
             // The title also identifies this window in the screen picker: a
             // host must never share Grape's own window over the call it runs.
             let window = WebviewWindowBuilder::new(app, "main", WebviewUrl::External(url))
@@ -317,6 +581,12 @@ pub fn run() -> i32 {
                 .min_inner_size(960.0, 620.0)
                 .resizable(true)
                 .center()
+                .visible(false)
+                .on_page_load(|window, payload| {
+                    if payload.event() == PageLoadEvent::Finished {
+                        play_entrance(window);
+                    }
+                })
                 .data_directory(window_paths.data.join("webview"))
                 // The share itself runs in the page (`getDisplayMedia`), which
                 // opens WebView2's own picker, so the display permission has to
@@ -341,7 +611,22 @@ pub fn run() -> i32 {
                 .map(|handle| handle.0 as isize)
                 .unwrap_or(0);
             CAPTURE_WINDOW.store(hwnd, Ordering::Relaxed);
-            window.set_focus()?;
+            // The window must be capturable from the start, whatever a previous
+            // run or another program left behind.
+            if hwnd != 0 {
+                if let Err(error) = ensure_capturable(HWND(hwnd as *mut std::ffi::c_void)) {
+                    tracing::warn!("{error}");
+                }
+            }
+            std::thread::spawn(watch_webview_sharing_bar);
+            std::thread::spawn(watch_capture_affinity);
+            // If the page never reports a finished load, reveal the window
+            // anyway instead of leaving it hidden forever.
+            let fallback = window.clone();
+            std::thread::spawn(move || {
+                std::thread::sleep(Duration::from_secs(4));
+                play_entrance(fallback);
+            });
             Ok(())
         })
         .build(tauri::generate_context!())
@@ -352,7 +637,7 @@ pub fn run() -> i32 {
         Err(error) => {
             message_box(
                 "Grape",
-                &format!("Não foi possível abrir a interface:\n{error}"),
+                &format!("NÃ£o foi possÃ­vel abrir a interface:\n{error}"),
             );
             let _ = shutdown_tx.send(true);
             return 1;
@@ -398,7 +683,7 @@ fn run_server(
         let tls = match security::server_config(&state.security) {
             Ok(config) => config,
             Err(error) => {
-                let _ = ready.send(Err(format!("certificado TLS inválido: {error}")));
+                let _ = ready.send(Err(format!("certificado TLS invÃ¡lido: {error}")));
                 return Ok(());
             }
         };

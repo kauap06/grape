@@ -2820,20 +2820,41 @@ function toggleScreenShare() {
   }
 }
 
-// O app esconde a própria janela da captura: sem isso o participante veria um
-// espelho da janela dentro da própria transmissão. O servidor local aplica a
-// afinidade e recusa pedidos de outra máquina; num navegador comum nada muda.
-async function setCaptureExclusion(excluded) {
+// O Grape é capturado como qualquer outra janela (tela inteira ou só ele).
+// Antes de transmitir, confirma com o servidor local que a janela não está
+// escondida da captura; pedidos de outra máquina são recusados e num navegador
+// comum a chamada não faz nada.
+async function ensureCapturable() {
   if (!window.__TAURI__) return;
   try {
-    await fetch('/api/window/capture.php', {
+    const response = await fetch('/api/window/capture.php', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ excluded })
+      body: '{}'
     });
+    const result = await response.json();
+    if (result && result.affinity !== 0) {
+      Logger.warn('Capture affinity was not cleared:', result);
+      Toast.warn('O Grape pode não aparecer na captura.');
+    }
   } catch (e) {
-    Logger.warn('Capture exclusion unavailable:', e);
+    Logger.warn('Capture check unavailable:', e);
   }
+}
+// Ao iniciar a transmissão, a aba Tela da própria pessoa passa a ser a cena:
+// sai do Turbinar/Multistream, da grade e da aba Vídeo, como o autoAdjustTab
+// faz quando outra pessoa começa a transmitir.
+function showSelfScreenTab() {
+  const id = state.view.sessionId;
+  if (!id || id !== state.sessionId) return;
+  state.view.multi.pickerOpen = false;
+  if (isMultiActive()) {
+    state.view.tab = 'multi';
+  } else {
+    state.view.grid = false;
+    state.view.tab = 'screen';
+  }
+  state.view.tabPref.set(id, 'screen');
 }
 
 async function startScreenShare() {
@@ -2854,9 +2875,11 @@ async function startScreenShare() {
   const videoTrack = screen.getVideoTracks()[0];
   const audioTrack = screen.getAudioTracks()[0];
   if (!videoTrack) return;
-  await setCaptureExclusion(true);
+  await ensureCapturable();
   state.screenCapture = screen;
   state.media.screenShare = true;
+  // Quem começou a transmitir quer ver a própria transmissão: abre a aba Tela.
+  showSelfScreenTab();
   const type = screenTrackType();
   try {
     await addOrReplaceTrack(type, videoTrack);
@@ -2963,8 +2986,6 @@ function stopScreenShare() {
   const capture = state.screenCapture;
   state.screenCapture = null;
   if (capture) capture.getTracks().forEach(track => track.stop());
-  // O app volta a aparecer na captura assim que a transmissão acaba.
-  setCaptureExclusion(false);
   syncAllPeers();
 
   if (state.view.sessionId === state.sessionId && state.view.tab === 'screen') {
@@ -3036,14 +3057,19 @@ function firstRemoteOrSelf() {
   return state.order.find(id => id !== state.sessionId) || state.sessionId;
 }
 
-// Quando o participante em exibição começa/para de compartilhar, acompanha
+// Quando o participante em exibição começa/para de compartilhar, acompanha.
+// A pessoa selecionada é a que está em cena, então iniciar a transmissão leva
+// direto para a aba Tela, mesmo que a preferência anterior fosse Vídeo ou que
+// o Turbinar/Multistream estivesse aberto.
 function autoAdjustTab(sessionId, before, after) {
   if (state.view.sessionId !== sessionId) return;
   if (!before.screen && after.screen) {
     // Passou a compartilhar a tela: mostra a tela, com a câmera (se houver) flutuando
+    state.view.multi.pickerOpen = false;
+    if (!isMultiActive()) state.view.grid = false;
     state.view.tab = 'screen';
-    state.view.tabPref.delete(sessionId);
-  } else if (before.screen && !after.screen && state.view.tab === 'screen') {
+    state.view.tabPref.set(sessionId, 'screen');
+  } else if (before.screen && !after.screen && state.view.tab === 'screen' && !isMultiActive()) {
     state.view.tab = 'camera';
     state.view.tabPref.delete(sessionId);
   }
@@ -3080,8 +3106,11 @@ function selectParticipant(sessionId, { tab, manual = true } = {}) {
     state.view.tab = tab;
     state.view.tabPref.set(sessionId, tab);
   } else {
-    // Abre direto no que a pessoa está transmitindo: tela, se houver
-    state.view.tab = state.view.tabPref.get(sessionId) || (flagsOf(sessionId).screen ? 'screen' : 'camera');
+    // Ao clicar na pessoa, tela em transmissão sempre tem prioridade sobre a
+    // preferência salva; sem transmissão, vale a última aba usada.
+    state.view.tab = flagsOf(sessionId).screen
+      ? 'screen'
+      : (state.view.tabPref.get(sessionId) || 'camera');
   }
 
   // Seleção automática (ex.: participante da aba atual saiu) não deve
@@ -3215,6 +3244,8 @@ function multiUnderlyingTab() {
 function screenStreamFor(sessionId) {
   if (!sessionId || !state.participants.has(sessionId)) return null;
   if (!flagsOf(sessionId).screen) return null;
+  // A própria transmissão não passa pela conexão WebRTC: usa a captura local.
+  if (sessionId === state.sessionId) return state.screenCapture || null;
   return state.peers.get(sessionId)?.screenStream || null;
 }
 
@@ -4110,7 +4141,7 @@ function renderStage() {
   });
 
   // Tela (o áudio da tela só toca enquanto estou olhando para ela)
-  const screenStream = peer?.screenStream || null;
+  const screenStream = screenStreamFor(id);
   renderPane('screen', {
     visible: split || view.tab === 'screen',
     stream: flags.screen ? screenStream : null,
@@ -4983,7 +5014,6 @@ function cleanup() {
     state.screenCapture.getTracks().forEach(track => track.stop());
     state.screenCapture = null;
   }
-  setCaptureExclusion(false);
   state.media.screenShare = false;
 
   if (state.ws) {

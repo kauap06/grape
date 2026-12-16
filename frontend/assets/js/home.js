@@ -394,7 +394,7 @@ function handleAvatarUpload(e) {
     const reduced = await Utils.shrinkImageDataUrl(event.target.result);
     if (revision !== avatarUploadRevision) return;
     if (!reduced) {
-      Toast.error('Não foi possível processar a imagem. Tente outro arquivo');
+      Toast.error('Não foi possível processar a imagem. Escolha outro arquivo.');
       return;
     }
     state.avatar = { type: 'custom', data: reduced };
@@ -403,7 +403,7 @@ function handleAvatarUpload(e) {
     const synced = await Storage.flush();
     if (revision !== avatarUploadRevision) return;
     if (!stored || !synced) {
-      Toast.warning('Foto atualizada, mas a persistência local ou online falhou. Tente novamente');
+      Toast.warning('Foto atualizada, mas não foi possível salvar. Tente de novo.');
     } else {
       Toast.success('Foto atualizada');
     }
@@ -424,7 +424,7 @@ async function removeAvatar() {
   const stored = saveProfileToStorage();
   const synced = await Storage.flush();
   if (!stored || !synced) {
-    Toast.warning('Foto removida, mas a persistencia local ou online falhou');
+    Toast.warning('Foto removida, mas não foi possível salvar. Tente de novo.');
   } else {
     Toast.success('Foto removida');
   }

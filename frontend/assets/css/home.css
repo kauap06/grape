@@ -777,3 +777,41 @@ html.is-booting .settings-grid > .panel:nth-child(n + 3) { animation-delay: 205m
   to { opacity: 1; }
 }
 
+/* Entrada da janela nativa. Roda mesmo com "Animar janelas" desligado no
+   Windows: estas regras vencem o reset global de reduced motion. */
+html.is-launching body {
+  animation: grape-boot-bg 360ms ease-out both !important;
+}
+
+html.is-launching .sidebar {
+  animation: grape-boot-side 440ms cubic-bezier(0.22, 0.68, 0.24, 1) 40ms both !important;
+}
+
+html.is-launching .page-head,
+html.is-launching .panel,
+html.is-launching .about-grid,
+html.is-launching .pp-head {
+  animation: grape-boot-rise 460ms cubic-bezier(0.22, 0.68, 0.24, 1) both !important;
+}
+
+html.is-launching .ws-col {
+  animation: grape-boot-fade 300ms ease-out 20ms both !important;
+}
+
+html.is-launching .blob-tl {
+  animation: grape-boot-glow 700ms ease-out both !important;
+}
+
+html.is-launching .blob-tr {
+  animation: grape-boot-glow 700ms ease-out 90ms both !important;
+}
+
+html.is-launching .page-head { animation-delay: 70ms !important; }
+html.is-launching .settings-grid,
+html.is-launching .about-grid { animation-delay: 120ms !important; }
+html.is-launching .ws-col > .panel:nth-child(2),
+html.is-launching .settings-grid > .panel:nth-child(2),
+html.is-launching .about-grid > *:nth-child(2) { animation-delay: 165ms !important; }
+html.is-launching .ws-col > .panel:nth-child(n + 3),
+html.is-launching .settings-grid > .panel:nth-child(n + 3) { animation-delay: 205ms !important; }
+

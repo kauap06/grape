@@ -16,9 +16,11 @@
 // animação termina, para não deixar transform/opacity pendurados na página.
 (function () {
   var root = document.documentElement;
-  root.classList.add('is-booting');
+  // A janela nativa revela a página com a classe is-launching; a is-booting
+  // só vale quando a página abre sem essa revelação (recarregamento).
+  if (!root.classList.contains('is-launching')) root.classList.add('is-booting');
   function done() {
-    root.classList.remove('is-booting');
+    root.classList.remove('is-booting', 'is-launching');
     window.removeEventListener('grape:boot-done', done);
   }
   setTimeout(done, 900);

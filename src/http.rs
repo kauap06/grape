@@ -18,7 +18,6 @@ use crate::util;
 use axum::body::{Body, Bytes};
 use axum::extract::ws::{Message, WebSocket, WebSocketUpgrade};
 use axum::extract::{ConnectInfo, Path as AxumPath, Query, State};
-use axum::Json;
 use axum::http::{header, HeaderMap, HeaderName, HeaderValue, StatusCode};
 use axum::response::{Html, IntoResponse, Redirect, Response};
 use axum::routing::{get, post};
@@ -801,24 +800,26 @@ async fn ca_status(
     }
 }
 
-/// Keeps the app window out of the screen capture while it hosts a share.
+/// Confirms the app window can be captured, like any other window.
 ///
-/// The page calls this over HTTP instead of Tauri IPC: the share itself runs in
-/// the browser, and only the desktop window (not a guest browsing the same
-/// room) has anything to hide. Requests from another machine are refused.
-async fn window_capture(
-    ConnectInfo(peer): ConnectInfo<SocketAddr>,
-    Json(payload): Json<Value>,
-) -> Response {
+/// The page calls this over HTTP instead of Tauri IPC: the IPC command needs an
+/// ACL entry the bundle does not reliably carry, and this only concerns the
+/// desktop window (a guest browsing the same room has nothing to change).
+/// Requests from another machine are refused. `affinity` in the answer is what
+/// Windows really reports: `0` means visible to screen and window captures.
+async fn window_capture(ConnectInfo(peer): ConnectInfo<SocketAddr>) -> Response {
     if !is_loopback(&peer) {
         return forbidden_host();
     }
-    let excluded = payload
-        .get("excluded")
-        .and_then(Value::as_bool)
-        .unwrap_or(false);
-    match crate::app::set_window_capture_exclusion(excluded) {
-        Ok(applied) => json_ok(json!({"excluded": excluded, "applied": applied})),
+    match crate::app::ensure_window_capturable() {
+        Ok(applied) => {
+            let affinity = crate::app::current_capture_affinity();
+            json_ok(json!({
+                "capturable": affinity == 0,
+                "applied": applied,
+                "affinity": affinity,
+            }))
+        }
         Err(error) => json_status(
             StatusCode::INTERNAL_SERVER_ERROR,
             json!({"success": false, "error": error}),
